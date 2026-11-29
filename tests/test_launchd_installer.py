@@ -639,7 +639,7 @@ def test_install_retry_says_which_openssl_it_chose(
 def test_a_dry_run_says_what_the_install_would_do_about_openssl(
     monkeypatch, tmp_path: Path, found: bool
 ) -> None:
-    """A dry run is how to check for OpenSSL 3 before reinstalling."""
+    """The dry run reports the same OpenSSL choice the install would make."""
     from betfair_results_downloader.scheduler.installers import launchd
 
     lib = _openssl3_dir(tmp_path) if found else tmp_path / "absent" / "lib"
@@ -664,7 +664,20 @@ def test_a_dry_run_says_what_the_install_would_do_about_openssl(
         assert message.startswith("Dry run") and expected in message
     assert not (tmp_path / "scheduler.plist").exists()
     assert not (tmp_path / "retry.plist").exists()
-    assert not retry_logs.exists(), "a dry run must not create the log directory"
+    for log_dir in (tmp_path / "logs", retry_logs):
+        assert not log_dir.exists(), "a dry run must not create the log directory"
+
+
+def test_a_dry_run_still_refuses_times_the_install_would_refuse(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValueError):
+        LaunchdInstaller().install(
+            schedule_cfg=_cfg(primary_time="not-a-time"),
+            repo_root=tmp_path,
+            log_dir=tmp_path / "logs",
+            dry_run=True,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -685,6 +698,7 @@ def test_status_reports_the_openssl_setting_of_each_azure_job(
     from betfair_results_downloader.scheduler.installers import launchd
 
     lib = _openssl3_dir(tmp_path)
+    _use_openssl_dir(monkeypatch, lib)
     scheduler, retry = tmp_path / "scheduler.plist", tmp_path / "retry.plist"
     monkeypatch.setattr(launchd, "PLIST_PATH", scheduler)
     monkeypatch.setattr(launchd, "RETRY_PLIST_PATH", retry)
@@ -721,6 +735,53 @@ def test_status_announces_a_plist_it_cannot_read(monkeypatch, tmp_path: Path) ->
 
     scheduler = tmp_path / "scheduler.plist"
     scheduler.write_bytes(b"not a plist")
+    monkeypatch.setattr(launchd, "PLIST_PATH", scheduler)
+    monkeypatch.setattr(launchd, "RETRY_PLIST_PATH", tmp_path / "absent.plist")
+
+    (line,) = LaunchdInstaller().openssl_guard_status()
+    assert line.startswith("scheduler job: plist could not be read (")
+
+
+def test_status_says_when_the_directory_is_for_the_other_architecture(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """
+    A Mac with both Homebrews and a job installed before the architecture
+    was considered: the directory holds OpenSSL 3, but not one this Python
+    can load.
+    """
+    from betfair_results_downloader.scheduler.installers import launchd
+
+    arm, intel = _openssl3_dir(tmp_path, "arm"), _openssl3_dir(tmp_path, "intel")
+    monkeypatch.setattr(
+        launchd, "OPENSSL3_LIB_DIR_BY_MACHINE", {"arm64": arm, "x86_64": intel}
+    )
+    monkeypatch.setattr(launchd.platform, "machine", lambda: "x86_64")
+    scheduler = tmp_path / "scheduler.plist"
+    monkeypatch.setattr(launchd, "PLIST_PATH", scheduler)
+    monkeypatch.setattr(launchd, "RETRY_PLIST_PATH", tmp_path / "absent.plist")
+    _installed_job(scheduler, {"DYLD_LIBRARY_PATH": str(arm)})
+
+    assert LaunchdInstaller().openssl_guard_status() == [
+        f"scheduler job: {arm}, which is not Homebrew's OpenSSL 3 for this "
+        f"x86_64 Python (run 'schedule install')"
+    ]
+
+
+@pytest.mark.parametrize(
+    "plist",
+    [
+        ["not", "a", "dictionary"],
+        {"EnvironmentVariables": "DYLD_LIBRARY_PATH=/somewhere"},
+    ],
+)
+def test_status_announces_a_plist_of_the_wrong_shape(
+    monkeypatch, tmp_path: Path, plist
+) -> None:
+    from betfair_results_downloader.scheduler.installers import launchd
+
+    scheduler = tmp_path / "scheduler.plist"
+    scheduler.write_bytes(plistlib.dumps(plist))
     monkeypatch.setattr(launchd, "PLIST_PATH", scheduler)
     monkeypatch.setattr(launchd, "RETRY_PLIST_PATH", tmp_path / "absent.plist")
 

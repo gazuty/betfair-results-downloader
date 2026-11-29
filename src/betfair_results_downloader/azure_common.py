@@ -20,6 +20,11 @@ _OPENSSL_LOAD_FAILURE = "OpenSSL library could not be loaded"
 # The SQLSTATE of every failure to establish a connection.
 _CONNECT_FAILURE_SQLSTATE = "08001"
 
+# How the launchd installer's ``DYLD_LIBRARY_PATH`` ends: one Homebrew
+# OpenSSL 3 directory. A value set for some other reason (a list of
+# directories exported in a shell profile) is not that guard.
+_GUARD_DIR_SUFFIX = "/opt/openssl@3/lib"
+
 # Whether the driver has reported the OpenSSL load failure in this process.
 # It names the cause on the first failed connection only; later attempts in
 # the same process get the generic "Client unable to establish connection".
@@ -32,8 +37,8 @@ _openssl_load_failed = False
 
 def _openssl_hint() -> str:
     """One sentence naming the cause and the fix, short enough for an alert."""
-    guarded_dir = os.environ.get("DYLD_LIBRARY_PATH")
-    if sys.platform == "darwin" and guarded_dir:
+    guarded_dir = os.environ.get("DYLD_LIBRARY_PATH", "")
+    if sys.platform == "darwin" and guarded_dir.rstrip("/").endswith(_GUARD_DIR_SUFFIX):
         # The job already looks in a directory of its own (see the launchd
         # installer), so the alias is not the cause and reinstalling the
         # job would change nothing: OpenSSL 3 itself has gone from there.

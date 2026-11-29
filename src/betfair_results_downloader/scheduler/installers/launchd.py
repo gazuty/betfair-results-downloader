@@ -153,16 +153,27 @@ def _openssl_guard_line(job: str, plist_path: Path, install_action: str) -> str 
     if not plist_path.exists():
         return None
     try:
+        # Inside the try as well: a hand-edited plist can parse and still
+        # not be the dictionaries these lookups expect.
         data = plistlib.loads(plist_path.read_bytes())
+        lib_dir = (data.get("EnvironmentVariables") or {}).get("DYLD_LIBRARY_PATH")
     except Exception as exc:
         return f"{job} job: plist could not be read ({type(exc).__name__})"
-    lib_dir = (data.get("EnvironmentVariables") or {}).get("DYLD_LIBRARY_PATH")
     if not lib_dir:
         return f"{job} job: not set (run 'schedule {install_action}')"
     if not _holds_openssl3(Path(lib_dir)):
         return (
             f"{job} job: {lib_dir}, which no longer holds OpenSSL 3 "
             f"(run 'brew reinstall openssl@3')"
+        )
+    machine = platform.machine()
+    if Path(lib_dir) != OPENSSL3_LIB_DIR_BY_MACHINE.get(machine):
+        # What an install made before the architecture was considered can
+        # hold on a Mac with both Homebrews: libraries this Python cannot
+        # load, so a setting that guards nothing.
+        return (
+            f"{job} job: {lib_dir}, which is not Homebrew's OpenSSL 3 for "
+            f"this {machine} Python (run 'schedule {install_action}')"
         )
     return f"{job} job: {lib_dir}"
 
@@ -439,22 +450,24 @@ class LaunchdInstaller:
         """
         py_path = Path(venv_python_path or sys.executable)
         log = log_dir or (repo_root / "outputs")
-        plist_dict = build_plist(schedule_cfg, repo_root, py_path, log)
-
-        plist_bytes = plistlib.dumps(plist_dict, fmt=plistlib.FMT_XML)
-
         if dry_run:
             # Report without touching anything. Previously the plist was
             # written before this check, so the one run that was supposed to
-            # change nothing changed the installed schedule.
+            # change nothing changed the installed schedule. Building the
+            # plist creates the log directory, so a dry run checks the times
+            # and asks about OpenSSL without building one.
+            _build_calendar_intervals(schedule_cfg)
             return {
                 "ok": True,
                 "plist_path": str(PLIST_PATH),
                 "message": (
                     f"Dry run: would write {PLIST_PATH} and load it via "
-                    f"launchctl.{_openssl_note(plist_dict)}"
+                    f"launchctl.{_openssl_note(_azure_job_environment())}"
                 ),
             }
+
+        plist_dict = build_plist(schedule_cfg, repo_root, py_path, log)
+        plist_bytes = plistlib.dumps(plist_dict, fmt=plistlib.FMT_XML)
 
         AGENTS_DIR.mkdir(parents=True, exist_ok=True)
         PLIST_PATH.write_bytes(plist_bytes)
@@ -604,8 +617,6 @@ class LaunchdInstaller:
             return {
                 "ok": True,
                 "plist_path": str(RETRY_PLIST_PATH),
-                # Asked of the environment, not of a built plist: building
-                # one creates the log directory, which a dry run must not.
                 "message": (
                     f"Dry run: would write {RETRY_PLIST_PATH} and load it via "
                     f"launchctl.{_openssl_note(_azure_job_environment())}"

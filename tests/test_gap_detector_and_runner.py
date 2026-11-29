@@ -585,8 +585,24 @@ class TestRunPipelineOutcomes:
         assert result.azure_published is False
         assert "Azure publish failed" in result.message
 
+    @pytest.mark.parametrize(
+        ("library_path", "fixes"),
+        [
+            # A shell run or a job installed before the guard existed.
+            (None, ["brew link --force openssl@3", "reinstall the schedule jobs"]),
+            # A job the installer has pointed at OpenSSL 3.
+            (
+                "/opt/homebrew/opt/openssl@3/lib",
+                ["from /opt/homebrew/opt/openssl@3/lib", "brew reinstall openssl@3"],
+            ),
+        ],
+    )
     def test_an_openssl_publish_failure_keeps_its_fix_in_the_run_message(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        library_path: str | None,
+        fixes: list[str],
     ) -> None:
         """
         The run message is what the alert posts, and the runner shortens the
@@ -596,6 +612,8 @@ class TestRunPipelineOutcomes:
         from betfair_results_downloader import azure_common
 
         monkeypatch.setattr(azure_common.sys, "platform", "darwin")
+        if library_path is not None:
+            monkeypatch.setenv("DYLD_LIBRARY_PATH", library_path)
         driver_error = RuntimeError(
             "('08001', '[08001] [Microsoft][ODBC Driver 18 for SQL Server]SSL "
             "Provider: [OpenSSL library could not be loaded, make sure OpenSSL "
@@ -609,8 +627,8 @@ class TestRunPipelineOutcomes:
 
         assert result.status == "partial"
         assert "the ODBC driver could not load OpenSSL 3" in result.message
-        assert "brew link --force openssl@3" in result.message
-        assert "reinstall the schedule jobs" in result.message
+        for fix in fixes:
+            assert fix in result.message
 
     def test_enrichment_failure_is_non_fatal(self, tmp_path: Path) -> None:
         from unittest.mock import MagicMock
