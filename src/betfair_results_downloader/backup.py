@@ -450,12 +450,24 @@ def mirror_path(results_csv_dir: Path, backup_dir: Path) -> Path:
     return results_csv_dir / MIRROR_DIRNAME / f"{stem or 'target'}-{digest}.json"
 
 
-def _load_mirror(path: Path) -> Optional[dict[str, dict[str, object]]]:
+def _load_mirror(
+    path: Path, backup_dir: Path
+) -> Optional[dict[str, dict[str, object]]]:
     """
-    The ``files`` table of a mirrored manifest; None when there is no
-    copy or it cannot be used. A copy that is missing, unreadable or
-    damaged is simply not there to fall back on: it is a convenience, not
-    the record, so nothing is said about it beyond the log.
+    The ``files`` table of this machine's copy of ``backup_dir``'s
+    manifest; None when there is no copy or it cannot be used.
+
+    A copy is usable only when it is the copy of the manifest the target
+    holds now. It records the mtime the target's manifest had once
+    written, and the target's manifest, though unreadable, can still be
+    stat'ed: a different mtime means a later manifest landed whose copy
+    never did (its write failed, or the process was killed between the
+    two writes), and a copy older than the target would record bundles
+    as short that a later run replaced with whole ones, which the prune
+    would then delete. A copy that is missing, unreadable, damaged, for
+    another target or out of date is simply not there to fall back on: it
+    is a convenience, not the record, so nothing is said about it beyond
+    the log.
     """
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -469,6 +481,24 @@ def _load_mirror(path: Path) -> Optional[dict[str, dict[str, object]]]:
     files = loaded.get("files") if isinstance(loaded, dict) else None
     if not isinstance(files, dict):
         logger.warning("Manifest copy %s not usable: no table of files", path)
+        return None
+    if loaded.get("backupDir") != os.path.abspath(backup_dir):
+        logger.warning("Manifest copy %s not usable: it is for another target", path)
+        return None
+    try:
+        current = (backup_dir / MANIFEST_NAME).stat().st_mtime_ns
+    except OSError as exc:
+        logger.warning(
+            "Manifest copy %s not usable: cannot stat the target's manifest: %s",
+            path,
+            exc,
+        )
+        return None
+    if loaded.get("manifestMtimeNs") != current:
+        logger.warning(
+            "Manifest copy %s not usable: the target's manifest changed after it was copied",
+            path,
+        )
         return None
     return {
         str(name): entry for name, entry in files.items() if isinstance(entry, dict)
@@ -501,7 +531,7 @@ def _load_manifest_or_mirror(backup_dir: Path, mirror: Path) -> _ManifestRead:
         files, damaged = _load_manifest(backup_dir)
         return _ManifestRead(files, damaged)
     except ManifestUnreadable as exc:
-        return _ManifestRead(_load_mirror(mirror), False, str(exc))
+        return _ManifestRead(_load_mirror(mirror, backup_dir), False, str(exc))
 
 
 def _write_json(target: Path, body: dict[str, object]) -> None:
@@ -542,12 +572,30 @@ def _write_manifest(
 def _write_mirror(path: Path, body: dict[str, object], backup_dir: Path) -> None:
     """
     Keep this machine's copy of the manifest just written to
-    ``backup_dir``. Written after the target's copy, never before: a copy
-    of a manifest that did not land would describe a target as holding
-    what it does not. Raises OSError.
+    ``backup_dir``, with the mtime that manifest now has, which is what
+    ties the copy to it (see :func:`_load_mirror`). Written after the
+    target's copy, never before: a copy of a manifest that did not land
+    would describe a target as holding what it does not. Raises OSError.
     """
+    mtime_ns = (backup_dir / MANIFEST_NAME).stat().st_mtime_ns
     path.parent.mkdir(parents=True, exist_ok=True)
-    _write_json(path, {**body, "backupDir": os.path.abspath(backup_dir)})
+    _write_json(
+        path,
+        {**body, "backupDir": os.path.abspath(backup_dir), "manifestMtimeNs": mtime_ns},
+    )
+
+
+def _forget_mirror(path: Path) -> None:
+    """
+    Remove this machine's copy before the target's manifest is rewritten,
+    so that between the two writes there is no copy rather than a stale
+    one. The mtime check in :func:`_load_mirror` already refuses a stale
+    copy; this keeps the window from holding one at all. Best-effort.
+    """
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def run_backup(
@@ -818,8 +866,8 @@ def _backup_compressed_outputs_inner(
     if loaded.unreadable is not None and manifest is None:
         problems.append(
             f"{MANIFEST_NAME} could not be read ({loaded.unreadable}) and this "
-            f"machine has no copy of it, so it was left as it is; this run's "
-            f"checksums are not recorded"
+            f"machine has no usable copy of it, so it was left as it is; this "
+            f"run's checksums are not recorded"
         )
     elif loaded.unreadable is not None:
         logger.warning(
@@ -961,6 +1009,7 @@ def _backup_compressed_outputs_inner(
     if manifest is not None:
         try:
             present = {f.name for f in backup_dir.iterdir()}
+            _forget_mirror(mirror)
             body = _write_manifest(
                 backup_dir,
                 {name: entry for name, entry in manifest.items() if name in present},
