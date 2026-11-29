@@ -10,13 +10,21 @@ only bites at that shape -- so the fixtures here reproduce the real schema.
 from __future__ import annotations
 
 import random
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pandas as pd
 import pytest
 
 from betfair_results_downloader import azure_common
+from betfair_results_downloader.scheduler import runner
 from betfair_results_downloader.scheduler.installers import launchd
+
+# The checkout the suite runs from. On the machine that runs the jobs this is
+# the live installation, and its outputs/ is the scheduler's real record.
+REAL_REPO_ROOT = Path(__file__).resolve().parents[1]
+_REAL_RUN_HISTORY = REAL_REPO_ROOT / "outputs" / "run_history.jsonl"
 
 # The real canonical header, in file order.
 CANONICAL_COLUMNS = [
@@ -162,3 +170,51 @@ def _no_host_openssl_state(monkeypatch: pytest.MonkeyPatch) -> None:
     # The setting a guarded job runs with changes the failure hint.
     monkeypatch.delenv("DYLD_LIBRARY_PATH", raising=False)
     monkeypatch.setattr(azure_common, "_openssl_load_failed", False)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_log_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """
+    Give every test a temporary directory as the scheduler's default log
+    directory, in place of the checkout's own ``outputs/``.
+
+    The log directory defaults to ``<repo root>/outputs``, and a run that
+    cannot load its configuration records itself there because it has no
+    configuration to say otherwise. Run from the checkout the jobs use, a
+    test of that path wrote "failed" rows into the real run history, which
+    the hourly retry counts (36 rows on 29 Nov 2026, enough to stop it).
+    The stand-in directory is made only when a test asks for it.
+
+    This covers ``runner._resolve_repo_root`` only. The ``schedule``
+    subcommands and the credentials path work the root out for themselves;
+    their tests use a fake installer and a patched loader.
+    """
+    made: list[Path] = []
+
+    def stand_in_root() -> Path:
+        if not made:
+            made.append(tmp_path_factory.mktemp("repo_root"))
+        return made[0]
+
+    monkeypatch.setattr(runner, "_resolve_repo_root", stand_in_root)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _suite_leaves_no_run_history() -> Iterator[None]:
+    """
+    Fail the session if it created a run history in the checkout.
+
+    Only a checkout that had none at the start can be judged: CI and a
+    worktree. Where the scheduler is live the file exists and changes under
+    its own jobs, so a comparison there would fail for the wrong reason.
+    """
+    existed = _REAL_RUN_HISTORY.exists()
+    yield
+    # Not a bare assert: under ``python -O`` that would check nothing.
+    if not existed and _REAL_RUN_HISTORY.exists():
+        pytest.fail(
+            f"the test suite wrote {_REAL_RUN_HISTORY}; a test reached the "
+            f"checkout's own outputs/ instead of a temporary directory"
+        )

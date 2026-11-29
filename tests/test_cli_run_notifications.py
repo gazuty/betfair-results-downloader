@@ -55,6 +55,34 @@ def test_unreadable_credentials_are_announced(posted, monkeypatch) -> None:
     assert "could not parse credentials.json" in posted[0]
 
 
+def test_a_run_that_never_started_is_recorded_outside_the_checkout(
+    posted, monkeypatch
+) -> None:
+    """
+    With no configuration the record goes to the default log directory. In a
+    test that must be a temporary one: the checkout's own is the live
+    scheduler's history on the machine that runs the jobs.
+    """
+    from conftest import REAL_REPO_ROOT
+
+    from betfair_results_downloader.scheduler import runner
+    from betfair_results_downloader.scheduler.retry import failures_in_a_row
+
+    def boom(*_args, **_kwargs):
+        raise SystemExit(2)
+
+    monkeypatch.setattr(
+        "betfair_results_downloader.__main__._load_creds_and_schedule", boom
+    )
+
+    with pytest.raises(SystemExit):
+        main(["run"])
+
+    log_dir = runner._resolve_repo_root() / "outputs"
+    assert REAL_REPO_ROOT not in (log_dir, *log_dir.parents)
+    assert failures_in_a_row(log_dir) == 1
+
+
 def test_failed_run_is_announced_with_errors(posted, creds_ok, monkeypatch) -> None:
     _run_result(
         monkeypatch,
