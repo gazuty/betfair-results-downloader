@@ -164,8 +164,10 @@ def test_a_job_already_pointed_at_openssl_3_is_not_told_to_reinstall(
     [
         # Exported in a shell profile for something else entirely.
         "/usr/local/lib",
-        # A list that happens to include it is still not the installer's.
+        # A list that happens to include it is still not the installer's,
+        # wherever in the list it comes.
         "/opt/homebrew/opt/openssl@3/lib:/usr/local/lib",
+        "/usr/local/lib:/opt/homebrew/opt/openssl@3/lib",
     ],
 )
 def test_a_library_path_that_is_not_the_guard_keeps_the_ordinary_hint(

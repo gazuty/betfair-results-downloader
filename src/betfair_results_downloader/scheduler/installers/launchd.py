@@ -154,26 +154,28 @@ def _openssl_guard_line(job: str, plist_path: Path, install_action: str) -> str 
         return None
     try:
         # Inside the try as well: a hand-edited plist can parse and still
-        # not be the dictionaries these lookups expect.
+        # not be the dictionaries and string these lookups expect.
         data = plistlib.loads(plist_path.read_bytes())
-        lib_dir = (data.get("EnvironmentVariables") or {}).get("DYLD_LIBRARY_PATH")
+        setting = (data.get("EnvironmentVariables") or {}).get("DYLD_LIBRARY_PATH")
+        lib_dir = Path(setting) if setting else None
     except Exception as exc:
         return f"{job} job: plist could not be read ({type(exc).__name__})"
-    if not lib_dir:
+    if lib_dir is None:
         return f"{job} job: not set (run 'schedule {install_action}')"
-    if not _holds_openssl3(Path(lib_dir)):
-        return (
-            f"{job} job: {lib_dir}, which no longer holds OpenSSL 3 "
-            f"(run 'brew reinstall openssl@3')"
-        )
     machine = platform.machine()
-    if Path(lib_dir) != OPENSSL3_LIB_DIR_BY_MACHINE.get(machine):
+    if lib_dir != OPENSSL3_LIB_DIR_BY_MACHINE.get(machine):
         # What an install made before the architecture was considered can
         # hold on a Mac with both Homebrews: libraries this Python cannot
-        # load, so a setting that guards nothing.
+        # load, so a setting that guards nothing. Checked before the
+        # contents, because reinstalling OpenSSL there would not help.
         return (
             f"{job} job: {lib_dir}, which is not Homebrew's OpenSSL 3 for "
             f"this {machine} Python (run 'schedule {install_action}')"
+        )
+    if not _holds_openssl3(lib_dir):
+        return (
+            f"{job} job: {lib_dir}, which no longer holds OpenSSL 3 "
+            f"(run 'brew reinstall openssl@3')"
         )
     return f"{job} job: {lib_dir}"
 
@@ -614,6 +616,8 @@ class LaunchdInstaller:
         py_path = Path(venv_python_path or sys.executable)
         log = log_dir or (repo_root / "outputs")
         if dry_run:
+            # As in install(): the times are checked, nothing is built.
+            _build_calendar_intervals(schedule_cfg)
             return {
                 "ok": True,
                 "plist_path": str(RETRY_PLIST_PATH),

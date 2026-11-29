@@ -668,11 +668,12 @@ def test_a_dry_run_says_what_the_install_would_do_about_openssl(
         assert not log_dir.exists(), "a dry run must not create the log directory"
 
 
+@pytest.mark.parametrize("install", ["install", "install_retry"])
 def test_a_dry_run_still_refuses_times_the_install_would_refuse(
-    tmp_path: Path,
+    tmp_path: Path, install: str
 ) -> None:
     with pytest.raises(ValueError):
-        LaunchdInstaller().install(
+        getattr(LaunchdInstaller(), install)(
             schedule_cfg=_cfg(primary_time="not-a-time"),
             repo_root=tmp_path,
             log_dir=tmp_path / "logs",
@@ -718,6 +719,7 @@ def test_status_says_when_the_directory_no_longer_holds_openssl_3(
     from betfair_results_downloader.scheduler.installers import launchd
 
     gone = tmp_path / "removed" / "lib"
+    _use_openssl_dir(monkeypatch, gone)
     scheduler = tmp_path / "scheduler.plist"
     monkeypatch.setattr(launchd, "PLIST_PATH", scheduler)
     monkeypatch.setattr(launchd, "RETRY_PLIST_PATH", tmp_path / "absent.plist")
@@ -762,10 +764,17 @@ def test_status_says_when_the_directory_is_for_the_other_architecture(
     monkeypatch.setattr(launchd, "RETRY_PLIST_PATH", tmp_path / "absent.plist")
     _installed_job(scheduler, {"DYLD_LIBRARY_PATH": str(arm)})
 
-    assert LaunchdInstaller().openssl_guard_status() == [
+    wrong_architecture = [
         f"scheduler job: {arm}, which is not Homebrew's OpenSSL 3 for this "
         f"x86_64 Python (run 'schedule install')"
     ]
+    assert LaunchdInstaller().openssl_guard_status() == wrong_architecture
+
+    # Still the answer when that directory has lost OpenSSL 3 as well:
+    # reinstalling OpenSSL into a Homebrew this Python cannot use fixes
+    # nothing, reinstalling the job does.
+    (arm / "libssl.3.dylib").unlink()
+    assert LaunchdInstaller().openssl_guard_status() == wrong_architecture
 
 
 @pytest.mark.parametrize(
@@ -773,6 +782,8 @@ def test_status_says_when_the_directory_is_for_the_other_architecture(
     [
         ["not", "a", "dictionary"],
         {"EnvironmentVariables": "DYLD_LIBRARY_PATH=/somewhere"},
+        {"EnvironmentVariables": {"DYLD_LIBRARY_PATH": 1}},
+        {"EnvironmentVariables": {"DYLD_LIBRARY_PATH": ["/somewhere"]}},
     ],
 )
 def test_status_announces_a_plist_of_the_wrong_shape(

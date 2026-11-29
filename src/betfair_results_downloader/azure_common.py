@@ -38,7 +38,10 @@ _openssl_load_failed = False
 def _openssl_hint() -> str:
     """One sentence naming the cause and the fix, short enough for an alert."""
     guarded_dir = os.environ.get("DYLD_LIBRARY_PATH", "")
-    if sys.platform == "darwin" and guarded_dir.rstrip("/").endswith(_GUARD_DIR_SUFFIX):
+    is_guard = ":" not in guarded_dir and guarded_dir.rstrip("/").endswith(
+        _GUARD_DIR_SUFFIX
+    )
+    if sys.platform == "darwin" and is_guard:
         # The job already looks in a directory of its own (see the launchd
         # installer), so the alias is not the cause and reinstalling the
         # job would change nothing: OpenSSL 3 itself has gone from there.
