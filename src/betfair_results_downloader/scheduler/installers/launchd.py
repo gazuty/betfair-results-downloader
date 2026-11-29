@@ -14,6 +14,7 @@ Plist path:  ``~/Library/LaunchAgents/com.betfair.results.scheduler.plist``
 from __future__ import annotations
 
 import os
+import platform
 import plistlib
 import subprocess
 import sys
@@ -47,26 +48,49 @@ RETRY_LABEL = "com.betfair.results.retry"
 RETRY_PLIST_PATH = AGENTS_DIR / f"{RETRY_LABEL}.plist"
 RETRY_MINUTE = 0
 
-# Where Homebrew keeps OpenSSL 3, on Apple silicon and then on Intel. The
-# versioned path (``openssl@3``) holds OpenSSL 3 for as long as it is
-# installed, whichever version Homebrew currently calls plain ``openssl``.
-OPENSSL3_LIB_DIRS: tuple[Path, ...] = (
-    Path("/opt/homebrew/opt/openssl@3/lib"),
-    Path("/usr/local/opt/openssl@3/lib"),
-)
+# Where Homebrew keeps OpenSSL 3, by the architecture it was built for:
+# Apple silicon under /opt/homebrew, Intel under /usr/local. The versioned
+# path (``openssl@3``) holds OpenSSL 3 for as long as it is installed,
+# whichever version Homebrew currently calls plain ``openssl``.
+#
+# Only the directory for the installing Python's architecture is offered.
+# A Mac can carry both Homebrews (an Intel one left over, used through
+# Rosetta), and a process cannot load the other architecture's libraries:
+# pointing an Intel Python at the Apple silicon copy would be announced as
+# a guard and guard nothing.
+OPENSSL3_LIB_DIR_BY_MACHINE: dict[str, Path] = {
+    "arm64": Path("/opt/homebrew/opt/openssl@3/lib"),
+    "x86_64": Path("/usr/local/opt/openssl@3/lib"),
+}
 
 
 # What a directory must hold to stand in for the one the driver asks for.
 # dyld matches ``DYLD_LIBRARY_PATH`` by file name, and the driver asks for
-# the unversioned pair; the versioned file is what makes it OpenSSL 3.
-_OPENSSL3_LIBRARIES = ("libssl.dylib", "libcrypto.dylib", "libssl.3.dylib")
+# the unversioned pair; the versioned pair is what makes it OpenSSL 3.
+_OPENSSL3_LIBRARIES = (
+    "libssl.dylib",
+    "libcrypto.dylib",
+    "libssl.3.dylib",
+    "libcrypto.3.dylib",
+)
+
+
+def _holds_openssl3(lib_dir: Path) -> bool:
+    """Whether ``lib_dir`` has every OpenSSL 3 library the driver needs."""
+    return all((lib_dir / name).is_file() for name in _OPENSSL3_LIBRARIES)
 
 
 def find_openssl3_lib_dir() -> Path | None:
-    """The first Homebrew directory that holds OpenSSL 3, or ``None``."""
-    for lib_dir in OPENSSL3_LIB_DIRS:
-        if all((lib_dir / name).is_file() for name in _OPENSSL3_LIBRARIES):
-            return lib_dir
+    """
+    Homebrew's OpenSSL 3 directory for this Python's architecture, or
+    ``None`` when there is none or it does not hold OpenSSL 3.
+
+    "This Python" is the one running the install, which is the one the CLI
+    writes into the job.
+    """
+    lib_dir = OPENSSL3_LIB_DIR_BY_MACHINE.get(platform.machine())
+    if lib_dir is not None and _holds_openssl3(lib_dir):
+        return lib_dir
     return None
 
 
@@ -83,8 +107,9 @@ def _azure_job_environment() -> dict[str, dict[str, str]]:
     asks for (confirmed with ``DYLD_PRINT_SEARCHING`` in a launchd job), so
     naming the OpenSSL 3 directory here takes the job out of reach of that
     alias. The setting applies to everything the job's process loads, not
-    to the driver alone; the directory holds nothing but OpenSSL 3, which
-    the job's own Python already uses.
+    to the driver alone. A Homebrew Python links this same directory. Any
+    other Python that ships its own ``libssl.3.dylib`` gets this copy in
+    its place, which OpenSSL keeps binary-compatible within version 3.
     """
     lib_dir = find_openssl3_lib_dir()
     if lib_dir is None:
@@ -100,13 +125,46 @@ def _openssl_note(plist: dict[str, Any]) -> str:
     lib_dir = plist.get("EnvironmentVariables", {}).get("DYLD_LIBRARY_PATH")
     if lib_dir is not None:
         return f" The ODBC driver is pointed at OpenSSL 3 in {lib_dir}."
-    looked_in = ", ".join(str(d) for d in OPENSSL3_LIB_DIRS)
+    machine = platform.machine()
+    expected = OPENSSL3_LIB_DIR_BY_MACHINE.get(machine)
+    looked = (
+        f"looked in {expected} for this {machine} Python"
+        if expected is not None
+        else f"no Homebrew location is known for a {machine} Python"
+    )
     return (
-        f" OpenSSL 3 was not found under Homebrew (looked in {looked_in}), so "
+        f" OpenSSL 3 was not found under Homebrew ({looked}), so "
         f"the job leaves the ODBC driver to find OpenSSL itself: Azure "
         f"publishing can stop working when Homebrew changes its default "
         f"OpenSSL."
     )
+
+
+def _openssl_guard_line(job: str, plist_path: Path, install_action: str) -> str | None:
+    """
+    What ``schedule status`` says about the OpenSSL setting in an installed
+    job, or ``None`` when the job is not installed.
+
+    A job installed before the setting existed stays unguarded until it is
+    reinstalled, and nothing else shows that until Homebrew next changes
+    its default OpenSSL. A setting whose directory has since lost OpenSSL 3
+    (``brew uninstall``, a half-finished upgrade) guards nothing either.
+    """
+    if not plist_path.exists():
+        return None
+    try:
+        data = plistlib.loads(plist_path.read_bytes())
+    except Exception as exc:
+        return f"{job} job: plist could not be read ({type(exc).__name__})"
+    lib_dir = (data.get("EnvironmentVariables") or {}).get("DYLD_LIBRARY_PATH")
+    if not lib_dir:
+        return f"{job} job: not set (run 'schedule {install_action}')"
+    if not _holds_openssl3(Path(lib_dir)):
+        return (
+            f"{job} job: {lib_dir}, which no longer holds OpenSSL 3 "
+            f"(run 'brew reinstall openssl@3')"
+        )
+    return f"{job} job: {lib_dir}"
 
 
 def _parse_hh_mm(time_str: str) -> tuple[int, int]:
@@ -392,7 +450,10 @@ class LaunchdInstaller:
             return {
                 "ok": True,
                 "plist_path": str(PLIST_PATH),
-                "message": f"Dry run: would write {PLIST_PATH} and load it via launchctl.",
+                "message": (
+                    f"Dry run: would write {PLIST_PATH} and load it via "
+                    f"launchctl.{_openssl_note(plist_dict)}"
+                ),
             }
 
         AGENTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -543,8 +604,11 @@ class LaunchdInstaller:
             return {
                 "ok": True,
                 "plist_path": str(RETRY_PLIST_PATH),
+                # Asked of the environment, not of a built plist: building
+                # one creates the log directory, which a dry run must not.
                 "message": (
-                    f"Dry run: would write {RETRY_PLIST_PATH} and load it via launchctl."
+                    f"Dry run: would write {RETRY_PLIST_PATH} and load it via "
+                    f"launchctl.{_openssl_note(_azure_job_environment())}"
                 ),
             }
         plist = build_retry_plist(schedule_cfg, repo_root, py_path, log)
@@ -602,6 +666,17 @@ class LaunchdInstaller:
                 for line in result.stdout.splitlines()
             )
         return {"installed": installed, "loaded": loaded}
+
+    def openssl_guard_status(self) -> list[str]:
+        """
+        One line per installed job that connects to Azure, saying which
+        OpenSSL 3 directory it is pointed at or that it is not guarded.
+        """
+        lines = (
+            _openssl_guard_line("scheduler", PLIST_PATH, "install"),
+            _openssl_guard_line("retry", RETRY_PLIST_PATH, "install-retry"),
+        )
+        return [line for line in lines if line is not None]
 
     def racecard_status(self) -> dict[str, Any]:
         """Whether the racecard job is installed and loaded."""

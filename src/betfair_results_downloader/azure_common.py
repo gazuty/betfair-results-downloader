@@ -8,6 +8,7 @@ timeout) used by ``azure_publish``, ``azure_remediation``,
 
 from __future__ import annotations
 
+import os
 import sys
 from typing import Any
 
@@ -31,6 +32,15 @@ _openssl_load_failed = False
 
 def _openssl_hint() -> str:
     """One sentence naming the cause and the fix, short enough for an alert."""
+    guarded_dir = os.environ.get("DYLD_LIBRARY_PATH")
+    if sys.platform == "darwin" and guarded_dir:
+        # The job already looks in a directory of its own (see the launchd
+        # installer), so the alias is not the cause and reinstalling the
+        # job would change nothing: OpenSSL 3 itself has gone from there.
+        return (
+            f"the ODBC driver could not load OpenSSL 3 from {guarded_dir}, "
+            f"where this job looks for it. Fix: `brew reinstall openssl@3`."
+        )
     if sys.platform == "darwin":
         return (
             "the ODBC driver could not load OpenSSL 3 (Homebrew's `openssl` "

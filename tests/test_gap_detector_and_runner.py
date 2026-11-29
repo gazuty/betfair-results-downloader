@@ -497,9 +497,8 @@ class TestRunPipelineOutcomes:
         assert result.status == "success"
         assert result.last_confirmed_settled_at_utc is None
 
-    def test_failed_publish_yields_partial_status_not_published(
-        self, tmp_path: Path
-    ) -> None:
+    def _run_with_failed_publish(self, tmp_path: Path, message: str):
+        """Run the pipeline to a publish that fails with ``message``."""
         from unittest.mock import MagicMock
         from betfair_results_downloader.azure_publish import AzurePublishResult
         from betfair_results_downloader.downloader_core import (
@@ -546,9 +545,7 @@ class TestRunPipelineOutcomes:
             message="ok",
             rows_to_write=[(Decimal("1.234"), Decimal("5.00"), "")],
         )
-        failed_publish = AzurePublishResult(
-            attempted=True, ok=False, message="Azure publish failed: boom"
-        )
+        failed_publish = AzurePublishResult(attempted=True, ok=False, message=message)
 
         with (
             patch(
@@ -576,12 +573,44 @@ class TestRunPipelineOutcomes:
                 return_value=failed_publish,
             ),
         ):
-            result = _run_pipeline(creds, cfg, from_dt, to_dt)
+            return _run_pipeline(creds, cfg, from_dt, to_dt)
+
+    def test_failed_publish_yields_partial_status_not_published(
+        self, tmp_path: Path
+    ) -> None:
+        result = self._run_with_failed_publish(tmp_path, "Azure publish failed: boom")
 
         assert result.ok is True
         assert result.status == "partial"
         assert result.azure_published is False
         assert "Azure publish failed" in result.message
+
+    def test_an_openssl_publish_failure_keeps_its_fix_in_the_run_message(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """
+        The run message is what the alert posts, and the runner shortens the
+        error on the way: the cause and the command must both come through.
+        The driver text is the one logged on 28 Nov 2026.
+        """
+        from betfair_results_downloader import azure_common
+
+        monkeypatch.setattr(azure_common.sys, "platform", "darwin")
+        driver_error = RuntimeError(
+            "('08001', '[08001] [Microsoft][ODBC Driver 18 for SQL Server]SSL "
+            "Provider: [OpenSSL library could not be loaded, make sure OpenSSL "
+            "1.0, 1.1, or 3.0 is installed] (-1) (SQLDriverConnect)')"
+        )
+        explained = azure_common.explain_connect_error(driver_error)
+
+        result = self._run_with_failed_publish(
+            tmp_path, f"Azure publish failed: {explained}"
+        )
+
+        assert result.status == "partial"
+        assert "the ODBC driver could not load OpenSSL 3" in result.message
+        assert "brew link --force openssl@3" in result.message
+        assert "reinstall the schedule jobs" in result.message
 
     def test_enrichment_failure_is_non_fatal(self, tmp_path: Path) -> None:
         from unittest.mock import MagicMock
