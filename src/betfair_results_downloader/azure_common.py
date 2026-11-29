@@ -1,5 +1,5 @@
 """
-Shared Azure SQL connection-string builder.
+Shared Azure SQL connection-string builder and connection-error wording.
 
 Single source of truth for the ODBC connection options (encryption, trust,
 timeout) used by ``azure_publish``, ``azure_remediation``,
@@ -8,10 +8,58 @@ timeout) used by ``azure_publish``, ``azure_remediation``,
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 DEFAULT_DRIVER = "ODBC Driver 18 for SQL Server"
 DEFAULT_PORT = 1433
+
+# What ODBC Driver 18 says when it cannot load an OpenSSL it supports.
+_OPENSSL_LOAD_FAILURE = "OpenSSL library could not be loaded"
+# The SQLSTATE of every failure to establish a connection.
+_CONNECT_FAILURE_SQLSTATE = "08001"
+
+# Whether the driver has reported the OpenSSL load failure in this process.
+# It names the cause on the first failed connection only; later attempts in
+# the same process get the generic "Client unable to establish connection".
+# A scheduled run connects for its checkpoint first and to publish second,
+# so on 28 Nov 2026 the cause reached the log while every alert carried the
+# generic text. Remembering the first answer lets the later error be
+# explained too.
+_openssl_load_failed = False
+
+
+def _openssl_hint() -> str:
+    """One sentence naming the cause and the fix, short enough for an alert."""
+    if sys.platform == "darwin":
+        return (
+            "the ODBC driver could not load OpenSSL 3 (Homebrew's `openssl` "
+            "may now be a newer version). Fix: `brew link --force openssl@3` "
+            "or reinstall the schedule jobs."
+        )
+    return (
+        "the ODBC driver could not load OpenSSL 3. Fix: install OpenSSL 3 "
+        "where the driver can find it."
+    )
+
+
+def explain_connect_error(exc: BaseException) -> str:
+    """
+    The text of a failed ``pyodbc.connect``, led by the cause when the cause
+    is OpenSSL.
+
+    The cause comes first because alerts keep only the start of an error
+    (see ``error_text.brief_error``). An error that is not a connection
+    failure, or one in a process where the driver never blamed OpenSSL, is
+    returned unchanged.
+    """
+    global _openssl_load_failed
+    text = str(exc)
+    if _OPENSSL_LOAD_FAILURE in text:
+        _openssl_load_failed = True
+    elif not (_openssl_load_failed and _CONNECT_FAILURE_SQLSTATE in text):
+        return text
+    return f"{_openssl_hint()} Driver said: {text}"
 
 
 def _quote(value: Any) -> str:

@@ -15,6 +15,9 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import pytest
 
+from betfair_results_downloader import azure_common
+from betfair_results_downloader.scheduler.installers import launchd
+
 # The real canonical header, in file order.
 CANONICAL_COLUMNS = [
     "Win",
@@ -143,3 +146,17 @@ def results_dir(tmp_path):
     d = tmp_path / "Results Database"
     d.mkdir()
     return d
+
+
+@pytest.fixture(autouse=True)
+def _no_host_openssl_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Keep the machine's OpenSSL out of every test.
+
+    A plist built on a Mac with Homebrew's OpenSSL 3 carries an environment
+    entry that one built in CI does not, and the driver's OpenSSL failure is
+    remembered for the life of the process. Tests that are about either set
+    them explicitly.
+    """
+    monkeypatch.setattr(launchd, "OPENSSL3_LIB_DIRS", ())
+    monkeypatch.setattr(azure_common, "_openssl_load_failed", False)

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     import pyodbc as pyodbc_types
 
 from .azure_common import build_conn_str as _build_conn_str
+from .azure_common import explain_connect_error
 
 
 @dataclass
@@ -336,13 +337,16 @@ def publish_to_azure_sql(
     except Exception as e:
         if conn is not None:
             conn.rollback()
+        # With no connection the failure was in opening one, the only place
+        # a missing OpenSSL can show.
+        detail = explain_connect_error(e) if conn is None else str(e)
         return AzurePublishResult(
             attempted=True,
             ok=False,
             inserted_rows=0,
             updated_rows=0,
             deleted_rows=0,
-            message=f"Azure publish failed: {e}",
+            message=f"Azure publish failed: {detail}",
         )
     finally:
         if cur is not None:

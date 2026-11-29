@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..azure_common import build_conn_str as _build_conn_str
+from ..azure_common import explain_connect_error
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,10 @@ def _open_azure_connection(creds: dict[str, Any]):  # type: ignore[return]
         conn_str = _build_conn_str(azsql)
         return pyodbc.connect(conn_str, autocommit=False)
     except Exception as exc:
-        logger.warning("Azure connection failed: %s, falling back to CSV state.", exc)
+        logger.warning(
+            "Azure connection failed: %s, falling back to CSV state.",
+            explain_connect_error(exc),
+        )
         return None
 
 
