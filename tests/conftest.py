@@ -158,5 +158,7 @@ def _no_host_openssl_state(monkeypatch: pytest.MonkeyPatch) -> None:
     remembered for the life of the process. Tests that are about either set
     them explicitly.
     """
-    monkeypatch.setattr(launchd, "OPENSSL3_LIB_DIRS", ())
+    monkeypatch.setattr(launchd, "OPENSSL3_LIB_DIR_BY_MACHINE", {})
+    # The setting a guarded job runs with changes the failure hint.
+    monkeypatch.delenv("DYLD_LIBRARY_PATH", raising=False)
     monkeypatch.setattr(azure_common, "_openssl_load_failed", False)

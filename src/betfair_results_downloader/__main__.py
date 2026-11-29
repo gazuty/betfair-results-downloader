@@ -1261,6 +1261,10 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
             f"  retry job     : installed={rt['installed']} loaded={rt['loaded']}"
             + ("" if rt["installed"] else " (run 'schedule install-retry')")
         )
+        # The jobs that publish to Azure depend on a setting only a
+        # reinstall writes; show it so "reinstall once" can be checked.
+        for line in installer.openssl_guard_status():
+            print(f"  odbc openssl  : {line}")
         return 0
 
     if action == "logs":

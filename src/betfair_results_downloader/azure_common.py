@@ -8,6 +8,7 @@ timeout) used by ``azure_publish``, ``azure_remediation``,
 
 from __future__ import annotations
 
+import os
 import sys
 from typing import Any
 
@@ -18,6 +19,11 @@ DEFAULT_PORT = 1433
 _OPENSSL_LOAD_FAILURE = "OpenSSL library could not be loaded"
 # The SQLSTATE of every failure to establish a connection.
 _CONNECT_FAILURE_SQLSTATE = "08001"
+
+# How the launchd installer's ``DYLD_LIBRARY_PATH`` ends: one Homebrew
+# OpenSSL 3 directory. A value set for some other reason (a list of
+# directories exported in a shell profile) is not that guard.
+_GUARD_DIR_SUFFIX = "/opt/openssl@3/lib"
 
 # Whether the driver has reported the OpenSSL load failure in this process.
 # It names the cause on the first failed connection only; later attempts in
@@ -31,6 +37,18 @@ _openssl_load_failed = False
 
 def _openssl_hint() -> str:
     """One sentence naming the cause and the fix, short enough for an alert."""
+    guarded_dir = os.environ.get("DYLD_LIBRARY_PATH", "")
+    is_guard = ":" not in guarded_dir and guarded_dir.rstrip("/").endswith(
+        _GUARD_DIR_SUFFIX
+    )
+    if sys.platform == "darwin" and is_guard:
+        # The job already looks in a directory of its own (see the launchd
+        # installer), so the alias is not the cause and reinstalling the
+        # job would change nothing: OpenSSL 3 itself has gone from there.
+        return (
+            f"the ODBC driver could not load OpenSSL 3 from {guarded_dir}, "
+            f"where this job looks for it. Fix: `brew reinstall openssl@3`."
+        )
     if sys.platform == "darwin":
         return (
             "the ODBC driver could not load OpenSSL 3 (Homebrew's `openssl` "

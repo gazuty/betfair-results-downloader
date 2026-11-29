@@ -171,6 +171,12 @@ class _FakeInstaller:
     def retry_status(self):
         return {"installed": False, "loaded": False}
 
+    def openssl_guard_status(self):
+        return [
+            "scheduler job: /opt/homebrew/opt/openssl@3/lib",
+            "retry job: not set (run 'schedule install-retry')",
+        ]
+
 
 def test_schedule_dispatches_the_racecard_actions(
     tmp_path, capsys, monkeypatch
@@ -197,6 +203,20 @@ def test_schedule_status_reports_the_racecard_job(
     )
     assert main(["schedule", "status"]) == 0
     assert "racecard job  : installed=True loaded=True" in capsys.readouterr().out
+
+
+def test_schedule_status_reports_the_openssl_setting_of_the_azure_jobs(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    _use_creds(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        "betfair_results_downloader.scheduler.installers.get_installer",
+        lambda: _FakeInstaller(),
+    )
+    assert main(["schedule", "status"]) == 0
+    out = capsys.readouterr().out
+    assert "  odbc openssl  : scheduler job: /opt/homebrew/opt/openssl@3/lib" in out
+    assert "  odbc openssl  : retry job: not set (run 'schedule install-retry')" in out
 
 
 def test_schedule_dispatches_the_retry_actions_and_reports_the_job(

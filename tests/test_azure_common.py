@@ -136,3 +136,56 @@ def test_the_hint_names_homebrew_only_on_macos(
     text = explain_connect_error(RuntimeError(OPENSSL_ERROR))
     assert text.startswith("the ODBC driver could not load OpenSSL 3")
     assert "brew" not in text and "Homebrew" not in text
+
+
+def _alert_for_an_openssl_failure() -> str:
+    """The alert text, shortened the way the runner shortens it."""
+    explained = explain_connect_error(RuntimeError(OPENSSL_ERROR))
+    return brief_error(RuntimeError(f"Azure publish failed: {explained}"))
+
+
+def test_a_job_already_pointed_at_openssl_3_is_not_told_to_reinstall(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # With the setting in place the alias is not the cause, and reinstalling
+    # the job would write the same setting: OpenSSL 3 has gone from there.
+    guarded = "/opt/homebrew/opt/openssl@3/lib"
+    monkeypatch.setattr(azure_common.sys, "platform", "darwin")
+    monkeypatch.setenv("DYLD_LIBRARY_PATH", guarded)
+    alert = _alert_for_an_openssl_failure()
+    assert f"could not load OpenSSL 3 from {guarded}" in alert
+    assert "brew reinstall openssl@3" in alert
+    assert "reinstall the schedule jobs" not in alert
+    assert "brew link" not in alert
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        # Exported in a shell profile for something else entirely.
+        "/usr/local/lib",
+        # A list that happens to include it is still not the installer's,
+        # wherever in the list it comes.
+        "/opt/homebrew/opt/openssl@3/lib:/usr/local/lib",
+        "/usr/local/lib:/opt/homebrew/opt/openssl@3/lib",
+    ],
+)
+def test_a_library_path_that_is_not_the_guard_keeps_the_ordinary_hint(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    # Here the alias may well be the cause, and `brew link` the fix; a long
+    # value must not push the fix past the cut either.
+    monkeypatch.setattr(azure_common.sys, "platform", "darwin")
+    monkeypatch.setenv("DYLD_LIBRARY_PATH", value)
+    alert = _alert_for_an_openssl_failure()
+    assert "brew link --force openssl@3" in alert
+    assert "brew reinstall" not in alert
+
+
+def test_the_setting_changes_the_hint_only_on_macos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(azure_common.sys, "platform", "linux")
+    monkeypatch.setenv("DYLD_LIBRARY_PATH", "/somewhere/opt/openssl@3/lib")
+    text = explain_connect_error(RuntimeError(OPENSSL_ERROR))
+    assert "/somewhere" not in text and "brew" not in text
