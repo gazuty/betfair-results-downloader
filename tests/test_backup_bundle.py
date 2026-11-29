@@ -12,6 +12,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 import tarfile
 import threading
 import time
@@ -24,9 +25,11 @@ from betfair_results_downloader import backup as backup_mod
 from betfair_results_downloader.__main__ import main
 from betfair_results_downloader.backup import (
     MANIFEST_NAME,
+    MIRROR_DIRNAME,
     RetentionTiers,
     build_state_bundle,
     dates_to_keep,
+    mirror_path,
     read_manifest,
     run_backup,
     verify_backup,
@@ -281,8 +284,10 @@ def test_every_destination_gets_snapshots_bundle_and_manifest(tmp_path) -> None:
             "cleared_orders_cleaned_2026-03-10.csv.gz",
             "pipeline_state_2026-03-10.tar.gz",
         ]
-    # Nothing left behind beside the working set, and it is untouched.
+    # Nothing left behind beside the working set but this machine's copies
+    # of the two manifests, and the working set itself is untouched.
     assert sorted(f.name for f in src.iterdir()) == [
+        MIRROR_DIRNAME,
         ".cache",
         "cleared_orders_cleaned.csv",
         "cleared_orders_cleaned_2026-03-09.csv.gz",
@@ -440,36 +445,192 @@ def test_damaged_manifest_is_started_again_and_announced(tmp_path) -> None:
     assert run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW) is None
 
 
-def test_unreadable_manifest_is_left_alone_so_old_checksums_survive(
-    tmp_path, monkeypatch
+def _manifest_unreadable(monkeypatch, error: str = "Resource deadlock avoided") -> None:
+    """
+    Make every read of a target's manifest fail the way an evicted cloud
+    placeholder does for a background process. The copy under the working
+    set has another name and still reads.
+    """
+    real_read = Path.read_text
+
+    def _offline(self, *args, **kwargs):
+        if self.name == MANIFEST_NAME:
+            raise OSError(error)
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _offline)
+
+
+def test_unreadable_manifest_is_replaced_by_this_machines_copy(
+    tmp_path, monkeypatch, caplog
 ) -> None:
     """
     With weekly and monthly tiers a target holds copies that no longer
-    exist locally. If the manifest cannot be read (a cloud file evicted
-    with the client offline), rewriting it from this run's files would
-    lose those copies' checksums for good.
+    exist locally. When the target's manifest cannot be read (a cloud
+    placeholder a background process cannot bring back), the copy of it
+    kept under the working set carries those copies' checksums forward,
+    and the run is complete: logged, not warned.
+    """
+    src = _working_set(tmp_path)
+    dst = tmp_path / "cloud"
+    run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW)
+    (src / "cleared_orders_cleaned_2026-03-09.csv.gz").unlink()  # pruned locally
+    before = json.loads((dst / MANIFEST_NAME).read_text())
+    _snapshot(src, "2026-03-11")
+
+    _manifest_unreadable(monkeypatch)
+    with caplog.at_level("WARNING", logger="betfair_results_downloader.backup"):
+        warning = run_backup(
+            src, [dst], tiers=KEEP_ALL, now_utc=NOW + timedelta(days=1)
+        )
+    monkeypatch.undo()
+
+    assert warning is None
+    assert "Resource deadlock avoided" in caplog.text
+    assert "carrying on from this machine's copy" in caplog.text
+    after = json.loads((dst / MANIFEST_NAME).read_text())
+    assert after["writtenUtc"] > before["writtenUtc"]
+    assert (
+        after["files"]["cleared_orders_cleaned_2026-03-09.csv.gz"]
+        == before["files"]["cleared_orders_cleaned_2026-03-09.csv.gz"]
+    )
+    assert "cleared_orders_cleaned_2026-03-11.csv.gz" in after["files"]
+    assert verify_backup(dst).ok
+
+
+def test_unreadable_manifest_without_a_copy_is_left_alone_so_old_checksums_survive(
+    tmp_path, monkeypatch
+) -> None:
+    """
+    Without a copy to go on, rewriting the manifest from this run's files
+    would lose the older copies' checksums for good, so it is left as it
+    is and the run says so.
     """
     src = _working_set(tmp_path)
     dst = tmp_path / "cloud"
     run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW)
     (src / "cleared_orders_cleaned_2026-03-09.csv.gz").unlink()  # pruned locally
     before = (dst / MANIFEST_NAME).read_text()
+    mirror_path(src, dst).unlink()
 
-    real_read = Path.read_text
-
-    def _offline(self, *args, **kwargs):
-        if self.name == MANIFEST_NAME:
-            raise OSError("Operation timed out")
-        return real_read(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "read_text", _offline)
+    _manifest_unreadable(monkeypatch, "Operation timed out")
     warning = run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW)
     monkeypatch.undo()
 
     assert warning is not None
     assert "could not be read" in warning and "Operation timed out" in warning
+    assert "this machine has no copy of it" in warning
     assert (dst / MANIFEST_NAME).read_text() == before
     assert "cleared_orders_cleaned_2026-03-09.csv.gz" in read_manifest(dst)
+
+
+def test_each_backup_leaves_this_machine_a_copy_of_the_manifest(tmp_path) -> None:
+    src = _working_set(tmp_path)
+    first, second = tmp_path / "one", tmp_path / "two"
+
+    assert run_backup(src, [first, second], tiers=KEEP_ALL, now_utc=NOW) is None
+
+    for dst in (first, second):
+        copy = mirror_path(src, dst)
+        assert copy.parent == src / MIRROR_DIRNAME
+        body = json.loads(copy.read_text())
+        written = json.loads((dst / MANIFEST_NAME).read_text())
+        assert body["files"] == written["files"]
+        assert body["writtenUtc"] == written["writtenUtc"]
+        assert body["undelivered"] == written["undelivered"]
+        assert body["backupDir"] == os.path.abspath(dst)
+    assert mirror_path(src, first) != mirror_path(src, second)
+
+
+def test_mirror_path_tells_targets_apart_and_names_them_for_a_person(tmp_path) -> None:
+    src = tmp_path / "results"
+    one = mirror_path(src, Path("/a/My Drive/Betfair/backups"))
+    two = mirror_path(src, Path("/b/OneDrive/Betfair/backups"))
+    assert one.parent == two.parent == src / MIRROR_DIRNAME
+    assert one.name.startswith("backups-") and two.name.startswith("backups-")
+    assert one != two
+    assert one == mirror_path(src, Path("/a/My Drive/Betfair/backups/"))
+    # Nothing a staging cleanup or a snapshot pattern could mistake for its own.
+    assert not MIRROR_DIRNAME.startswith(".backup-")
+    assert mirror_path(src, Path("/x/rel/..")).name.startswith("x-")
+
+
+def test_a_damaged_copy_is_ignored_and_the_run_says_the_manifest_is_unreadable(
+    tmp_path, monkeypatch
+) -> None:
+    src = _working_set(tmp_path)
+    dst = tmp_path / "cloud"
+    run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW)
+    mirror_path(src, dst).write_text("{not json")
+    before = (dst / MANIFEST_NAME).read_text()
+
+    _manifest_unreadable(monkeypatch)
+    warning = run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW)
+    monkeypatch.undo()
+
+    assert warning is not None and "this machine has no copy of it" in warning
+    assert (dst / MANIFEST_NAME).read_text() == before
+
+
+def test_copy_is_not_updated_when_the_targets_manifest_write_fails(
+    tmp_path, monkeypatch
+) -> None:
+    """
+    The copy describes what the target holds. A manifest that did not
+    land must not be remembered as if it had.
+    """
+    src = _working_set(tmp_path)
+    dst = tmp_path / "cloud"
+    run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW)
+    before = mirror_path(src, dst).read_text()
+    _snapshot(src, "2026-03-11")
+    real_replace = Path.replace
+
+    def _no_room(self, target):
+        if Path(target).name == MANIFEST_NAME:
+            raise OSError(28, "No space left on device")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", _no_room)
+    warning = run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW + timedelta(days=1))
+    monkeypatch.undo()
+
+    assert warning is not None and "manifest not written" in warning
+    assert mirror_path(src, dst).read_text() == before
+
+
+def test_a_copy_that_cannot_be_written_is_a_warning_and_the_target_is_complete(
+    tmp_path,
+) -> None:
+    src = _working_set(tmp_path)
+    dst = tmp_path / "cloud"
+    (src / MIRROR_DIRNAME).write_text("in the way")  # a file where the folder goes
+
+    warning = run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW)
+
+    assert warning is not None
+    assert f"this machine's copy of {MANIFEST_NAME} not written" in warning
+    assert verify_backup(dst).ok
+
+
+def test_a_target_with_no_manifest_is_a_first_backup_even_with_a_copy(tmp_path) -> None:
+    """
+    A target emptied on purpose, or a fresh sync of it, holds what it
+    holds: the copy says what this machine wrote there once, not what is
+    there now, and is not consulted.
+    """
+    src = _working_set(tmp_path)
+    dst = tmp_path / "cloud"
+    run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW)
+    (src / "cleared_orders_cleaned_2026-03-09.csv.gz").unlink()
+    (dst / MANIFEST_NAME).unlink()
+
+    assert run_backup(src, [dst], tiers=KEEP_ALL, now_utc=NOW) is None
+
+    # The old snapshot is still there, with no entry: it is a note for
+    # verify, exactly as a copy made before manifests existed.
+    assert "cleared_orders_cleaned_2026-03-09.csv.gz" not in read_manifest(dst)
+    assert verify_backup(dst).ok
 
 
 def test_entry_is_refreshed_when_an_earlier_manifest_write_failed(
@@ -705,27 +866,48 @@ def test_short_bundles_are_kept_while_no_whole_one_exists(tmp_path) -> None:
     assert len(list(dst.glob("pipeline_state_*"))) == 2
 
 
-def test_bundles_are_not_pruned_while_the_manifest_is_unreadable(
+def test_bundles_are_pruned_from_this_machines_copy_when_the_manifest_is_unreadable(
     tmp_path, monkeypatch
 ) -> None:
     """
-    Which bundles are short is only in the manifest. Unreadable, today's
-    short bundle would rank as whole and, with one daily slot, delete
-    yesterday's whole one.
+    Which bundles are short is only in the manifest. With the target's
+    copy unreadable, this machine's copy says the same, so today's short
+    bundle is recorded as short and cannot push out yesterday's whole one.
     """
     src = _working_set(tmp_path)
     dst = tmp_path / "cloud"
     tiers = RetentionTiers(daily=1)
     assert run_backup(src, [dst], tiers=tiers, now_utc=NOW - timedelta(days=1)) is None
 
-    real_read = Path.read_text
+    _manifest_unreadable(monkeypatch)
+    warning = _short_run(src, dst, tiers, NOW, tmp_path / "gone.csv")
+    monkeypatch.undo()
 
-    def _offline(self, *args, **kwargs):
-        if self.name == MANIFEST_NAME:
-            raise OSError("Operation timed out")
-        return real_read(self, *args, **kwargs)
+    assert warning is not None
+    assert "bundles not pruned without a trustworthy manifest" not in warning
+    assert "could not be read" not in warning
+    assert (dst / "pipeline_state_2026-03-09.tar.gz").exists()
+    assert read_manifest(dst)["pipeline_state_2026-03-10.tar.gz"]["incomplete"]
+    # The copy follows the manifest, so the next run has the record too.
+    assert json.loads(mirror_path(src, dst).read_text())["files"][
+        "pipeline_state_2026-03-10.tar.gz"
+    ]["incomplete"]
 
-    monkeypatch.setattr(Path, "read_text", _offline)
+
+def test_bundles_are_not_pruned_while_the_manifest_is_unreadable_and_uncopied(
+    tmp_path, monkeypatch
+) -> None:
+    """
+    Unreadable and with no copy to go on, today's short bundle would rank
+    as whole and, with one daily slot, delete yesterday's whole one.
+    """
+    src = _working_set(tmp_path)
+    dst = tmp_path / "cloud"
+    tiers = RetentionTiers(daily=1)
+    assert run_backup(src, [dst], tiers=tiers, now_utc=NOW - timedelta(days=1)) is None
+    mirror_path(src, dst).unlink()
+
+    _manifest_unreadable(monkeypatch, "Operation timed out")
     warning = _short_run(src, dst, tiers, NOW, tmp_path / "gone.csv")
     monkeypatch.undo()
 
@@ -740,6 +922,31 @@ def test_bundles_are_not_pruned_while_the_manifest_is_unreadable(
     assert sorted(f.name for f in dst.glob("cleared_orders_cleaned_*")) == [
         "cleared_orders_cleaned_2026-03-10.csv.gz"
     ]
+
+
+def test_expected_stores_come_from_this_machines_copy_when_the_manifest_is_unreadable(
+    tmp_path, monkeypatch
+) -> None:
+    """
+    The first touch of a target, which decides what stores the bundle is
+    checked against, falls back the same way: a store gone missing is
+    still caught while the target's manifest cannot be read.
+    """
+    src = _working_set(tmp_path)
+    dst = tmp_path / "cloud"
+    tiers = RetentionTiers(daily=1)
+    assert run_backup(src, [dst], tiers=tiers, now_utc=NOW - timedelta(days=1)) is None
+    (src / ".cache" / "market_commission.csv").unlink()
+
+    _manifest_unreadable(monkeypatch)
+    warning = run_backup(src, [dst], tiers=tiers, now_utc=NOW)
+    monkeypatch.undo()
+
+    assert warning is not None
+    assert ".cache/market_commission.csv: missing, the last whole bundle had it" in (
+        warning
+    )
+    assert (dst / "pipeline_state_2026-03-09.tar.gz").exists()
 
 
 def test_verify_keeps_failing_a_kept_short_bundle_after_later_good_backups(
@@ -1280,10 +1487,10 @@ def test_destination_that_hangs_on_its_first_read_is_asked_only_once(
     copied_to: list[Path] = []
     real_copy = backup_mod.backup_compressed_outputs
 
-    def _read(backup_dir):
+    def _read(backup_dir, mirror=None):
         if backup_dir == hung:
             stuck.wait(30)
-        return real_read(backup_dir)
+        return real_read(backup_dir, mirror)
 
     def _copy(results_csv_dir, backup_dir, **kwargs):
         copied_to.append(backup_dir)
@@ -1314,9 +1521,9 @@ def test_time_limit_covers_the_first_read_and_the_copy_together(
     waits: list[object] = []
     real_within = backup_mod._within
 
-    def _read(backup_dir):
+    def _read(backup_dir, mirror=None):
         time.sleep(0.5)
-        return real_read(backup_dir)
+        return real_read(backup_dir, mirror)
 
     def _within(seconds, work):
         waits.append(seconds)

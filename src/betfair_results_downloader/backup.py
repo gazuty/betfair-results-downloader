@@ -29,6 +29,17 @@ three kinds of file per destination:
   the one thing that shows, from the cloud side, when a backup last
   arrived.
 
+The manifest is also the one file a cloud folder can refuse to give back.
+A sync client evicts files to cloud-only placeholders (after a reboot, or
+to free disk), and a background process on macOS cannot bring one back:
+the read fails with EDEADLK, "Resource deadlock avoided", while the same
+file opens from a shell (Google Drive, 2026-11-28, five runs in a row).
+Since this machine is the only writer of each target, the manifest it
+last wrote there is the manifest the target holds, so a copy of each is
+kept under ``<results_csv_dir>/.backup_manifests/`` and a run whose read
+of the target's copy fails carries on from it. ``backup --verify`` never
+uses the copy: it checks what the target itself says.
+
 What this cannot see: whether the sync client has uploaded what was
 copied into its folder. A stopped client leaves a perfectly good local
 directory and nothing off the machine; only looking at the cloud side
@@ -67,6 +78,10 @@ _ARCHIVE_NAME_RE = re.compile(r"^cleared_orders_archive_(\d{4})\.csv\.gz$")
 _BUNDLE_NAME_RE = re.compile(r"^pipeline_state_(\d{4}-\d{2}-\d{2})\.tar\.gz$")
 
 MANIFEST_NAME = "backup_manifest.json"
+# Under results_csv_dir: this machine's copy of the manifest it last wrote
+# to each target, one file per target. Not ``.backup-``: that prefix names
+# a staging directory, which a later run may remove.
+MIRROR_DIRNAME = ".backup_manifests"
 CACHE_DIRNAME = ".cache"
 # Where a bundle keeps the files named in paths.backup_extra_files, apart
 # from the stores so a restore can tell which directory each came from.
@@ -403,36 +418,94 @@ def _load_manifest(backup_dir: Path) -> tuple[dict[str, dict[str, object]], bool
     )
 
 
-def read_manifest(backup_dir: Path) -> dict[str, dict[str, object]]:
+def read_manifest(
+    backup_dir: Path, mirror: Optional[Path] = None
+) -> dict[str, dict[str, object]]:
     """
     The ``files`` table of a destination's manifest, for reporting; empty
-    when there is none or it cannot be read. A backup uses
-    :func:`_load_manifest`, which tells those cases apart.
+    when there is none or it cannot be read. With ``mirror``, this
+    machine's copy of the manifest stands in for one that cannot be read
+    (see :func:`mirror_path`). A backup uses :func:`_load_manifest_or_mirror`,
+    which tells the cases apart.
     """
+    if mirror is not None:
+        return _load_manifest_or_mirror(backup_dir, mirror).files or {}
     try:
         return _load_manifest(backup_dir)[0]
     except ManifestUnreadable:
         return {}
 
 
-def _write_manifest(
-    backup_dir: Path,
-    files: dict[str, dict[str, object]],
-    now_utc: datetime,
-    undelivered: Sequence[str] = (),
-) -> None:
+def mirror_path(results_csv_dir: Path, backup_dir: Path) -> Path:
     """
-    ``undelivered`` names what this backup should have put here and did
-    not. Without it a manifest written after a failed copy would list only
-    what arrived, and a later verify would pass a backup with a hole in it
-    under a fresh timestamp.
+    Where the working set keeps its copy of ``backup_dir``'s manifest.
+
+    Named after the target, for a person, with a hash of its absolute
+    path, for two targets that share a folder name. Touches nothing on
+    disk.
     """
-    body = {
-        "writtenUtc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "undelivered": sorted(undelivered),
-        "files": dict(sorted(files.items())),
+    absolute = os.path.abspath(backup_dir)
+    digest = hashlib.sha256(absolute.encode("utf-8")).hexdigest()[:12]
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(absolute).name).strip("._-")[:40]
+    return results_csv_dir / MIRROR_DIRNAME / f"{stem or 'target'}-{digest}.json"
+
+
+def _load_mirror(path: Path) -> Optional[dict[str, dict[str, object]]]:
+    """
+    The ``files`` table of a mirrored manifest; None when there is no
+    copy or it cannot be used. A copy that is missing, unreadable or
+    damaged is simply not there to fall back on: it is a convenience, not
+    the record, so nothing is said about it beyond the log.
+    """
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        logger.warning(
+            "Manifest copy %s not usable: %s: %s", path, type(exc).__name__, exc
+        )
+        return None
+    files = loaded.get("files") if isinstance(loaded, dict) else None
+    if not isinstance(files, dict):
+        logger.warning("Manifest copy %s not usable: no table of files", path)
+        return None
+    return {
+        str(name): entry for name, entry in files.items() if isinstance(entry, dict)
     }
-    target = backup_dir / MANIFEST_NAME
+
+
+@dataclass(frozen=True)
+class _ManifestRead:
+    """What a backup has to go on about a target's contents."""
+
+    # None: the target has a manifest, it could not be read, and there is
+    # no copy to fall back on.
+    files: Optional[dict[str, dict[str, object]]]
+    # The target's manifest parsed but was not one, and starts again.
+    damaged: bool
+    # Why the target's own manifest could not be read, when it could not.
+    unreadable: Optional[str] = None
+
+
+def _load_manifest_or_mirror(backup_dir: Path, mirror: Path) -> _ManifestRead:
+    """
+    The target's manifest, or failing that this machine's copy of it.
+
+    The copy stands in only when the target's own manifest exists and
+    cannot be read: a target with no manifest is a first backup (or one
+    emptied on purpose), and what this machine remembers about it is not
+    what it holds.
+    """
+    try:
+        files, damaged = _load_manifest(backup_dir)
+        return _ManifestRead(files, damaged)
+    except ManifestUnreadable as exc:
+        return _ManifestRead(_load_mirror(mirror), False, str(exc))
+
+
+def _write_json(target: Path, body: dict[str, object]) -> None:
+    """Write ``body`` under ``target`` by temp file and rename; raises OSError."""
     tmp = target.with_name(f"{target.name}.{os.getpid()}.{uuid.uuid4().hex[:12]}.tmp")
     try:
         tmp.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
@@ -443,6 +516,38 @@ def _write_manifest(
         except OSError:
             pass
         raise
+
+
+def _write_manifest(
+    backup_dir: Path,
+    files: dict[str, dict[str, object]],
+    now_utc: datetime,
+    undelivered: Sequence[str] = (),
+) -> dict[str, object]:
+    """
+    ``undelivered`` names what this backup should have put here and did
+    not. Without it a manifest written after a failed copy would list only
+    what arrived, and a later verify would pass a backup with a hole in it
+    under a fresh timestamp. Returns what was written, for the mirror.
+    """
+    body: dict[str, object] = {
+        "writtenUtc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "undelivered": sorted(undelivered),
+        "files": dict(sorted(files.items())),
+    }
+    _write_json(backup_dir / MANIFEST_NAME, body)
+    return body
+
+
+def _write_mirror(path: Path, body: dict[str, object], backup_dir: Path) -> None:
+    """
+    Keep this machine's copy of the manifest just written to
+    ``backup_dir``. Written after the target's copy, never before: a copy
+    of a manifest that did not land would describe a target as holding
+    what it does not. Raises OSError.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_json(path, {**body, "backupDir": os.path.abspath(backup_dir)})
 
 
 def run_backup(
@@ -487,7 +592,10 @@ def run_backup(
     for backup_dir in backup_dirs:
         began = time.monotonic()
         try:
-            read = _within(target_time_limit, lambda d=backup_dir: read_manifest(d))
+            read = _within(
+                target_time_limit,
+                lambda d=backup_dir: read_manifest(d, mirror_path(results_csv_dir, d)),
+            )
         except Exception:
             # The copy step reads it again and reports what is wrong.
             read = {}
@@ -638,8 +746,9 @@ def _backup_compressed_outputs_inner(
     ``bundle``, when there is one) into ``backup_dir``, prune the dated
     files there that ``tiers`` no longer keeps, and rewrite the manifest.
 
-    One-way: the source directory is never modified, the uncompressed
-    canonical is never copied (271MB re-uploaded four times a day is what
+    One-way: nothing in the source directory is modified (the run's copy of
+    the manifest, under ``.backup_manifests``, is the one thing added
+    there), the uncompressed canonical is never copied (271MB re-uploaded four times a day is what
     this design retired), and archives are never pruned. Copies preserve
     the source mtime (copy2), and a file already present with the same
     size AND mtime is skipped -- the rsync heuristic. Size alone is not
@@ -694,21 +803,31 @@ def _backup_compressed_outputs_inner(
 
     # The one read a run makes of a backup directory: the manifest is a
     # few kilobytes, and without it the checksums of copies that no longer
-    # exist locally could not be carried forward.
-    manifest: Optional[dict[str, dict[str, object]]]
-    damaged = False
-    try:
-        manifest, damaged = _load_manifest(backup_dir)
-        if damaged:
-            problems.append(
-                f"{MANIFEST_NAME} was damaged and has been started again; "
-                f"older copies have no recorded checksum"
-            )
-    except ManifestUnreadable as exc:
-        manifest = None
+    # exist locally could not be carried forward. When the target will not
+    # give it back (an evicted cloud placeholder), this machine's copy of
+    # the manifest it last wrote there says the same thing.
+    mirror = mirror_path(results_csv_dir, backup_dir)
+    loaded = _load_manifest_or_mirror(backup_dir, mirror)
+    manifest = loaded.files
+    damaged = loaded.damaged
+    if damaged:
         problems.append(
-            f"{MANIFEST_NAME} could not be read ({exc}), so it was left as it "
-            f"is; this run's checksums are not recorded"
+            f"{MANIFEST_NAME} was damaged and has been started again; "
+            f"older copies have no recorded checksum"
+        )
+    if loaded.unreadable is not None and manifest is None:
+        problems.append(
+            f"{MANIFEST_NAME} could not be read ({loaded.unreadable}) and this "
+            f"machine has no copy of it, so it was left as it is; this run's "
+            f"checksums are not recorded"
+        )
+    elif loaded.unreadable is not None:
+        logger.warning(
+            "%s in %s could not be read (%s); carrying on from this machine's "
+            "copy of the manifest last written there",
+            MANIFEST_NAME,
+            backup_dir,
+            loaded.unreadable,
         )
     copied = 0
     failed = list(undelivered)
@@ -842,7 +961,7 @@ def _backup_compressed_outputs_inner(
     if manifest is not None:
         try:
             present = {f.name for f in backup_dir.iterdir()}
-            _write_manifest(
+            body = _write_manifest(
                 backup_dir,
                 {name: entry for name, entry in manifest.items() if name in present},
                 now_utc,
@@ -850,6 +969,15 @@ def _backup_compressed_outputs_inner(
             )
         except OSError as exc:
             problems.append(f"manifest not written: {exc}")
+        else:
+            try:
+                _write_mirror(mirror, body, backup_dir)
+            except OSError as exc:
+                # The target is complete; what is missing is the fallback
+                # for the next run whose read of it fails.
+                problems.append(
+                    f"this machine's copy of {MANIFEST_NAME} not written: {exc}"
+                )
 
     if copied and status_cb:
         status_cb(f"Backup: copied {copied} file(s) to {backup_dir}.")
