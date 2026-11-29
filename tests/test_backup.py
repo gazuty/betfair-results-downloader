@@ -13,7 +13,7 @@ import gzip
 import inspect
 from pathlib import Path
 
-from betfair_results_downloader.backup import backup_compressed_outputs
+from betfair_results_downloader.backup import MIRROR_DIRNAME, backup_compressed_outputs
 from betfair_results_downloader.paths import resolve_backup_dir
 
 
@@ -85,11 +85,14 @@ def test_prunes_old_snapshots_but_never_archives(tmp_path) -> None:
     assert "cleared_orders_archive_2025.csv.gz" in names
 
 
-def test_source_is_never_modified(tmp_path) -> None:
+def test_source_files_are_never_modified(tmp_path) -> None:
+    """The one thing a backup adds beside the source is its copy of the manifest."""
     src = _make_source(tmp_path)
     before = sorted(f.name for f in src.iterdir())
     backup_compressed_outputs(src, tmp_path / "backup", retention=1)
-    assert sorted(f.name for f in src.iterdir()) == before
+    after = sorted(f.name for f in src.iterdir())
+    assert after == sorted([*before, MIRROR_DIRNAME])
+    assert [f.name for f in (src / MIRROR_DIRNAME).iterdir()][0].endswith(".json")
 
 
 def test_uncreatable_backup_dir_warns_but_never_raises(tmp_path) -> None:
