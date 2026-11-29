@@ -47,6 +47,67 @@ RETRY_LABEL = "com.betfair.results.retry"
 RETRY_PLIST_PATH = AGENTS_DIR / f"{RETRY_LABEL}.plist"
 RETRY_MINUTE = 0
 
+# Where Homebrew keeps OpenSSL 3, on Apple silicon and then on Intel. The
+# versioned path (``openssl@3``) holds OpenSSL 3 for as long as it is
+# installed, whichever version Homebrew currently calls plain ``openssl``.
+OPENSSL3_LIB_DIRS: tuple[Path, ...] = (
+    Path("/opt/homebrew/opt/openssl@3/lib"),
+    Path("/usr/local/opt/openssl@3/lib"),
+)
+
+
+# What a directory must hold to stand in for the one the driver asks for.
+# dyld matches ``DYLD_LIBRARY_PATH`` by file name, and the driver asks for
+# the unversioned pair; the versioned file is what makes it OpenSSL 3.
+_OPENSSL3_LIBRARIES = ("libssl.dylib", "libcrypto.dylib", "libssl.3.dylib")
+
+
+def find_openssl3_lib_dir() -> Path | None:
+    """The first Homebrew directory that holds OpenSSL 3, or ``None``."""
+    for lib_dir in OPENSSL3_LIB_DIRS:
+        if all((lib_dir / name).is_file() for name in _OPENSSL3_LIBRARIES):
+            return lib_dir
+    return None
+
+
+def _azure_job_environment() -> dict[str, dict[str, str]]:
+    """
+    The ``EnvironmentVariables`` entry for a job that connects to Azure,
+    as a dict to merge into its plist; empty when OpenSSL 3 was not found.
+
+    Microsoft's ODBC Driver 18 loads ``libssl.dylib`` from Homebrew's
+    unversioned ``opt/openssl`` directory and supports OpenSSL 1.0, 1.1 and
+    3.0 only. On 28 Nov 2026 a ``brew upgrade`` made ``openssl`` mean
+    OpenSSL 4, and every Azure connection failed until it was pointed back
+    by hand. ``DYLD_LIBRARY_PATH`` is searched before the path the driver
+    asks for (confirmed with ``DYLD_PRINT_SEARCHING`` in a launchd job), so
+    naming the OpenSSL 3 directory here takes the job out of reach of that
+    alias. The setting applies to everything the job's process loads, not
+    to the driver alone; the directory holds nothing but OpenSSL 3, which
+    the job's own Python already uses.
+    """
+    lib_dir = find_openssl3_lib_dir()
+    if lib_dir is None:
+        return {}
+    return {"EnvironmentVariables": {"DYLD_LIBRARY_PATH": str(lib_dir)}}
+
+
+def _openssl_note(plist: dict[str, Any]) -> str:
+    """
+    What an install message says about the OpenSSL the job will use, read
+    from the plist that was written so the two cannot disagree.
+    """
+    lib_dir = plist.get("EnvironmentVariables", {}).get("DYLD_LIBRARY_PATH")
+    if lib_dir is not None:
+        return f" The ODBC driver is pointed at OpenSSL 3 in {lib_dir}."
+    looked_in = ", ".join(str(d) for d in OPENSSL3_LIB_DIRS)
+    return (
+        f" OpenSSL 3 was not found under Homebrew (looked in {looked_in}), so "
+        f"the job leaves the ODBC driver to find OpenSSL itself: Azure "
+        f"publishing can stop working when Homebrew changes its default "
+        f"OpenSSL."
+    )
+
 
 def _parse_hh_mm(time_str: str) -> tuple[int, int]:
     """Parse 'HH:MM' into (hour, minute). Raises ValueError on bad input."""
@@ -119,6 +180,7 @@ def build_plist(
         "StandardErrorPath": str(log_dir / "launchd.err.log"),
         "RunAtLoad": False,
         "KeepAlive": False,
+        **_azure_job_environment(),
     }
 
 
@@ -127,7 +189,12 @@ def build_racecard_plist(
     venv_python_path: Path,
     log_dir: Path,
 ) -> dict[str, Any]:
-    """The plist dict for the hourly racecard job."""
+    """
+    The plist dict for the hourly racecard job.
+
+    It carries no OpenSSL setting: a capture talks to Betfair only and
+    never opens an Azure connection.
+    """
     log_dir.mkdir(parents=True, exist_ok=True)
     return {
         "Label": RACECARD_LABEL,
@@ -192,6 +259,7 @@ def build_retry_plist(
         "StandardErrorPath": str(log_dir / "retry.err.log"),
         "RunAtLoad": False,
         "KeepAlive": False,
+        **_azure_job_environment(),
     }
 
 
@@ -341,6 +409,7 @@ class LaunchdInstaller:
                 f"Installed and loaded: {LABEL}. "
                 f"Plist at {PLIST_PATH}. "
                 f"Times: {schedule_cfg.primary_time} + {list(schedule_cfg.retry_times)}."
+                f"{_openssl_note(plist_dict)}"
             ),
         }
 
@@ -496,7 +565,7 @@ class LaunchdInstaller:
                 f"Installed and loaded: {RETRY_LABEL} (on the hour, {len(hours)} "
                 f"hours a day; not at the scheduled hours "
                 f"{sorted(_scheduled_hours(schedule_cfg))}). "
-                f"Plist at {RETRY_PLIST_PATH}."
+                f"Plist at {RETRY_PLIST_PATH}.{_openssl_note(plist)}"
             ),
         }
 

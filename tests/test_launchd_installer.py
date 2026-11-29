@@ -428,3 +428,156 @@ def test_install_racecard_calls_out_a_job_it_unloaded_and_could_not_replace(
     )
     assert result["ok"] is False
     assert f"previous {launchd.RACECARD_LABEL} job was unloaded" in result["message"]
+
+
+# ---------------------------------------------------------------------------
+# OpenSSL 3 for the ODBC driver
+# ---------------------------------------------------------------------------
+
+
+def _openssl3_dir(parent: Path, name: str = "openssl@3") -> Path:
+    """A directory shaped like Homebrew's OpenSSL 3 ``lib``."""
+    lib = parent / name / "lib"
+    lib.mkdir(parents=True)
+    for name in ("libssl.dylib", "libcrypto.dylib", "libssl.3.dylib"):
+        (lib / name).write_bytes(b"")
+    return lib
+
+
+def _use_openssl_dirs(monkeypatch, *dirs: Path) -> None:
+    from betfair_results_downloader.scheduler.installers import launchd
+
+    monkeypatch.setattr(launchd, "OPENSSL3_LIB_DIRS", tuple(dirs))
+
+
+def test_the_first_directory_holding_openssl_3_is_used(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from betfair_results_downloader.scheduler.installers import launchd
+
+    missing = tmp_path / "absent" / "lib"
+    # A directory that exists without the library is a keg of another
+    # version, or a half-removed one: it must not be chosen.
+    empty = tmp_path / "empty" / "lib"
+    empty.mkdir(parents=True)
+    # The driver asks for the unversioned names, so a directory with only
+    # the versioned file would be announced as a guard and guard nothing.
+    versioned_only = tmp_path / "versioned" / "lib"
+    versioned_only.mkdir(parents=True)
+    (versioned_only / "libssl.3.dylib").write_bytes(b"")
+    first = _openssl3_dir(tmp_path, "first")
+    second = _openssl3_dir(tmp_path, "second")
+    _use_openssl_dirs(monkeypatch, missing, empty, versioned_only, first, second)
+    assert launchd.find_openssl3_lib_dir() == first
+
+
+def test_no_openssl_3_is_reported_as_none(monkeypatch, tmp_path: Path) -> None:
+    from betfair_results_downloader.scheduler.installers import launchd
+
+    _use_openssl_dirs(monkeypatch, tmp_path / "absent" / "lib")
+    assert launchd.find_openssl3_lib_dir() is None
+
+
+def test_jobs_that_reach_azure_carry_the_openssl_3_directory(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from betfair_results_downloader.scheduler.installers import launchd
+
+    lib = _openssl3_dir(tmp_path)
+    _use_openssl_dirs(monkeypatch, lib)
+    monkeypatch.setattr(launchd, "PLIST_PATH", tmp_path / "absent.plist")
+    expected = {"DYLD_LIBRARY_PATH": str(lib)}
+
+    for plist in (
+        build_plist(_cfg(), tmp_path, tmp_path / "py", tmp_path / "logs"),
+        launchd.build_retry_plist(_cfg(), tmp_path, tmp_path / "py", tmp_path / "logs"),
+    ):
+        # Through the XML launchd reads, not only the dict.
+        recovered = plistlib.loads(plistlib.dumps(plist, fmt=plistlib.FMT_XML))
+        assert recovered["EnvironmentVariables"] == expected
+
+
+def test_the_racecard_job_carries_no_openssl_setting(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from betfair_results_downloader.scheduler.installers import launchd
+
+    _use_openssl_dirs(monkeypatch, _openssl3_dir(tmp_path))
+    plist = launchd.build_racecard_plist(tmp_path, tmp_path / "py", tmp_path / "logs")
+    assert "EnvironmentVariables" not in plist
+
+
+def test_without_openssl_3_the_jobs_set_no_environment(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from betfair_results_downloader.scheduler.installers import launchd
+
+    _use_openssl_dirs(monkeypatch, tmp_path / "absent" / "lib")
+    monkeypatch.setattr(launchd, "PLIST_PATH", tmp_path / "absent.plist")
+    # An empty or wrong DYLD_LIBRARY_PATH would be worse than none.
+    for plist in (
+        build_plist(_cfg(), tmp_path, tmp_path / "py", tmp_path / "logs"),
+        launchd.build_retry_plist(_cfg(), tmp_path, tmp_path / "py", tmp_path / "logs"),
+    ):
+        assert "EnvironmentVariables" not in plist
+
+
+def test_install_writes_the_setting_and_says_which_openssl_it_chose(
+    monkeypatch, tmp_path: Path
+) -> None:
+    lib = _openssl3_dir(tmp_path)
+    _use_openssl_dirs(monkeypatch, lib)
+    result, _calls, plist = _install_with(monkeypatch, tmp_path)
+    assert result["ok"] is True
+    assert f"pointed at OpenSSL 3 in {lib}" in result["message"]
+    installed = plistlib.loads(plist.read_bytes())
+    assert installed["EnvironmentVariables"] == {"DYLD_LIBRARY_PATH": str(lib)}
+
+
+def test_install_announces_that_openssl_3_was_not_found(
+    monkeypatch, tmp_path: Path
+) -> None:
+    absent = tmp_path / "absent" / "lib"
+    _use_openssl_dirs(monkeypatch, absent)
+    result, _calls, plist = _install_with(monkeypatch, tmp_path)
+    # The install still succeeds: Azure publishing is optional, and the
+    # driver may find OpenSSL by itself.
+    assert result["ok"] is True
+    assert "OpenSSL 3 was not found" in result["message"]
+    assert str(absent) in result["message"]
+    assert "EnvironmentVariables" not in plistlib.loads(plist.read_bytes())
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_install_retry_says_which_openssl_it_chose(
+    monkeypatch, tmp_path: Path, found: bool
+) -> None:
+    import subprocess
+
+    from betfair_results_downloader.scheduler.installers import launchd
+
+    lib = _openssl3_dir(tmp_path) if found else tmp_path / "absent" / "lib"
+    _use_openssl_dirs(monkeypatch, lib)
+    target = tmp_path / "retry.plist"
+    monkeypatch.setattr(launchd, "RETRY_PLIST_PATH", target)
+    monkeypatch.setattr(launchd, "PLIST_PATH", tmp_path / "absent.plist")
+    monkeypatch.setattr(launchd, "AGENTS_DIR", tmp_path)
+    monkeypatch.setattr(
+        launchd.subprocess,
+        "run",
+        lambda args, **_kw: subprocess.CompletedProcess(args, 0, "", ""),
+    )
+    result = LaunchdInstaller().install_retry(
+        schedule_cfg=_cfg(),
+        repo_root=tmp_path,
+        venv_python_path=Path(sys.executable),
+        log_dir=tmp_path / "logs",
+    )
+    assert result["ok"] is True
+    installed = plistlib.loads(target.read_bytes())
+    if found:
+        assert f"pointed at OpenSSL 3 in {lib}" in result["message"]
+        assert installed["EnvironmentVariables"] == {"DYLD_LIBRARY_PATH": str(lib)}
+    else:
+        assert "OpenSSL 3 was not found" in result["message"]
+        assert "EnvironmentVariables" not in installed

@@ -11,10 +11,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from betfair_results_downloader import azure_common
 from betfair_results_downloader.azure_common import (
     DEFAULT_DRIVER,
     build_conn_str,
+    explain_connect_error,
 )
+from betfair_results_downloader.error_text import brief_error
 
 
 def _azsql(**overrides) -> dict:
@@ -65,3 +70,69 @@ def test_scripts_use_the_shared_builder() -> None:
         assert (
             "from betfair_results_downloader.azure_common import build_conn_str" in text
         )
+
+
+# ---------------------------------------------------------------------------
+# explain_connect_error
+# ---------------------------------------------------------------------------
+
+# Both texts are from launchd.err.log on 28 Nov 2026: the first connection of
+# a run named the cause, every later one in the same process did not.
+OPENSSL_ERROR = (
+    "('08001', '[08001] [Microsoft][ODBC Driver 18 for SQL Server]SSL Provider: "
+    "[OpenSSL library could not be loaded, make sure OpenSSL 1.0, 1.1, or 3.0 "
+    "is installed] (-1) (SQLDriverConnect)')"
+)
+GENERIC_ERROR = (
+    "('08001', '[08001] [Microsoft][ODBC Driver 18 for SQL Server]Client unable "
+    "to establish connection. For solutions related to encryption errors, see "
+    "https://go.microsoft.com/fwlink/?linkid=2226722 (0) (SQLDriverConnect)')"
+)
+
+
+def test_an_openssl_failure_leads_with_the_cause_and_keeps_the_driver_text() -> None:
+    text = explain_connect_error(RuntimeError(OPENSSL_ERROR))
+    assert text.startswith("the ODBC driver could not load OpenSSL 3")
+    assert text.endswith(f"Driver said: {OPENSSL_ERROR}")
+
+
+def test_a_generic_failure_is_left_alone_when_openssl_was_never_blamed() -> None:
+    # A firewall or a paused database gives the same generic text; naming
+    # OpenSSL there would send the reader the wrong way.
+    assert explain_connect_error(RuntimeError(GENERIC_ERROR)) == GENERIC_ERROR
+
+
+def test_a_generic_failure_after_an_openssl_one_is_explained_too() -> None:
+    explain_connect_error(RuntimeError(OPENSSL_ERROR))
+    text = explain_connect_error(RuntimeError(GENERIC_ERROR))
+    assert text.startswith("the ODBC driver could not load OpenSSL 3")
+    assert text.endswith(f"Driver said: {GENERIC_ERROR}")
+
+
+def test_an_error_that_is_not_a_connection_failure_is_never_relabelled() -> None:
+    explain_connect_error(RuntimeError(OPENSSL_ERROR))
+    other = "('42S02', \"[42S02] Invalid object name 'MarketResults'\")"
+    assert explain_connect_error(RuntimeError(other)) == other
+
+
+def test_the_fix_survives_the_cut_an_alert_makes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The runner wraps the publish message in a RuntimeError and alerts with
+    # brief_error, which keeps 200 characters: the command must be inside.
+    monkeypatch.setattr(azure_common.sys, "platform", "darwin")
+    message = (
+        f"Azure publish failed: {explain_connect_error(RuntimeError(OPENSSL_ERROR))}"
+    )
+    alert = brief_error(RuntimeError(message))
+    assert "brew link --force openssl@3" in alert
+    assert "reinstall the schedule jobs" in alert
+
+
+def test_the_hint_names_homebrew_only_on_macos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(azure_common.sys, "platform", "linux")
+    text = explain_connect_error(RuntimeError(OPENSSL_ERROR))
+    assert text.startswith("the ODBC driver could not load OpenSSL 3")
+    assert "brew" not in text and "Homebrew" not in text
