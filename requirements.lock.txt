@@ -1,6 +1,8 @@
 # Exact versions of the runtime dependencies (pyproject.toml) that the
 # scheduled job is run with, so the installed set is recorded and can be
-# audited. Install with:  pip install -r requirements.lock.txt && pip install -e . --no-deps
+# audited. Resolved on Python 3.14; needs Python 3.11 or newer (pandas 3).
+# Install with:
+#   pip install --no-deps -r requirements.lock.txt && pip install --no-deps -e . && pip check
 # To change one: upgrade it in a fresh venv, run the tests, then replace
 # this list with:  pip freeze --exclude-editable
 betfairlightweight==2.24.0

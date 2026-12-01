@@ -31,12 +31,15 @@ source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
 pip install -e .
 ```
 
-`pip install -e .` takes the newest release of each dependency. To install the exact versions the scheduled job is run with instead, use the lock:
+`pip install -e .` takes the newest release of each dependency. To install the exact versions the scheduled job is run with instead, use the lock. It needs Python 3.11 or newer (it pins pandas 3, which does not support 3.10) and was resolved on Python 3.14:
 
 ```bash
-pip install -r requirements.lock.txt
-pip install -e . --no-deps
+pip install --no-deps -r requirements.lock.txt
+pip install --no-deps -e .
+pip check
 ```
+
+`--no-deps` stops pip resolving anything the lock does not name, and `pip check` reports a package the lock is missing.
 
 Then:
 
