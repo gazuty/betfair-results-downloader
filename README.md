@@ -31,6 +31,16 @@ source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
 pip install -e .
 ```
 
+`pip install -e .` takes the newest release of each dependency. To install the exact versions the scheduled job is run with instead, use the lock. The lock describes one environment, the one the scheduled job runs in: it was resolved on Python 3.14 on macOS and is checked in CI on Python 3.14 on Linux. It needs Python 3.12 or newer (its numpy pin does not support older versions) and is not for Windows, where pandas also needs `tzdata`, which the lock does not include. Anywhere else, use `pip install -e .` above.
+
+```bash
+pip install --no-deps -r requirements.lock.txt
+pip install --no-deps -e .
+pip check
+```
+
+`--no-deps` stops pip resolving anything the lock does not name, and `pip check` reports a package the lock is missing.
+
 Then:
 
 1. Create your credentials file (see [Credentials file](#credentials-file)) — copy `secrets/credentials.template.json` as a starting point.

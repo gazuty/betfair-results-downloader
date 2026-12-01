@@ -4,6 +4,7 @@
 
 ### Added
 
+- **A lock file for the runtime dependencies.** `requirements.lock.txt` pins the exact version of every runtime package the scheduled job runs with. The dependencies in `pyproject.toml` are ranges or bare names, so until now nothing recorded what was installed and it could not be checked against vulnerability advisories. The first check of the installed set found certifi 2026.7.22 (GHSA-6q48-6c7w-9gw2); the lock pins 2026.11.20. `pip install -e .` still works as before; the README shows the pinned install, which is for Python 3.12 or newer on macOS or Linux.
 - **Backups that cover the stores, go to more than one place and can be checked.** The one-way backup copied only the order snapshots and yearly archives, to one folder, and kept the newest few days. Three gaps followed: the stores under `.cache` (settlement status, commission, racecard, venue tracks) were not backed up although Betfair no longer answers for old markets; a fault unnoticed for longer than the retention was in every copy; and nothing could confirm a backup was restorable.
   - `paths.backup_dirs` adds further targets beside `paths.backup_dir`; each is independent.
   - Every target also receives a dated state bundle (`pipeline_state_YYYY-MM-DD.tar.gz`) holding the stores and any `paths.backup_extra_files`.
