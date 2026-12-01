@@ -31,6 +31,13 @@ source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
 pip install -e .
 ```
 
+`pip install -e .` takes the newest release of each dependency. To install the exact versions the scheduled job is run with instead, use the lock:
+
+```bash
+pip install -r requirements.lock.txt
+pip install -e . --no-deps
+```
+
 Then:
 
 1. Create your credentials file (see [Credentials file](#credentials-file)) — copy `secrets/credentials.template.json` as a starting point.

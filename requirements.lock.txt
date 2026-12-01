@@ -1,0 +1,16 @@
+# Exact versions of the runtime dependencies (pyproject.toml) that the
+# scheduled job is run with, so the installed set is recorded and can be
+# audited. Install with:  pip install -r requirements.lock.txt && pip install -e . --no-deps
+# To change one: upgrade it in a fresh venv, run the tests, then replace
+# this list with:  pip freeze --exclude-editable
+betfairlightweight==2.24.0
+certifi==2026.11.20
+charset-normalizer==3.5.1
+idna==3.20
+numpy==2.5.3
+pandas==3.0.6
+pyodbc==5.3.0
+python-dateutil==2.9.0.post0
+requests==2.34.2
+six==1.17.0
+urllib3==2.8.0
