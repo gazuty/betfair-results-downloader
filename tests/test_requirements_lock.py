@@ -6,11 +6,16 @@ lock would be absent after ``pip install -e . --no-deps``.
 """
 
 import re
-import tomllib
 from pathlib import Path
 
+import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+
+# tomllib is standard library from Python 3.11. The package still supports
+# 3.10, where this one test is skipped; the lock is the same file on every
+# version, so the other versions in the CI matrix cover it.
+tomllib = pytest.importorskip("tomllib")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOCK = REPO_ROOT / "requirements.lock.txt"
