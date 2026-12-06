@@ -5,7 +5,10 @@ The dashboard parses sport, track and country out of the name the Betfair
 website gives a market, "Horse Racing / Morphettville (AUS) 14th Nov : R7
 1200m Hcp": the sport before the slash, the event before the colon, the
 country in brackets (none for UK and Irish meetings, which the dashboard
-reads as UK). Every name this module builds keeps that shape.
+reads as UK). Every name this module builds keeps that shape. The feed
+then tags Irish meetings "(IRE)" in one pass over every name, built here
+or carried from an earlier feed (see :mod:`irish_courses`); the tracks
+this module handles stay as the racecard shows them, without it.
 
 Sources, best first:
 

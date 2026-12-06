@@ -60,6 +60,7 @@ from .commission import (
 from .config import EVENTTYPE_HORSES
 from .csv_utils import decimal_key
 from .downloader_core import resolve_enrichment_cache_dir
+from .irish_courses import IRISH_TAG, course_list_disagreements, tag_irish_markets
 from .market_names import (
     AUSTRALIAN_TAG,
     SOURCE_FALLBACK,
@@ -666,6 +667,10 @@ def build_market_results(
         now_utc=now_utc,
     )
     feed, carried = _carry_forward(feed, previous_feed, canonical_keys)
+    # After the carry-forward, so a row carried from a feed written before
+    # Irish meetings were tagged gets the tag too.
+    feed["market"] = tag_irish_markets(feed["market"])
+    irish_audit = course_list_disagreements(racecard)
 
     # Stuck commission: rows with no marketId can never be read, so they are
     # counted separately rather than alerting on every run forever.
@@ -716,6 +721,10 @@ def build_market_results(
             k: int(v) for k, v in feed["nameSource"].value_counts().items()
         },
         "unknownCountryMarkets": int(unknown_country.sum()),
+        # Horse racing markets tagged as Irish (see irish_courses).
+        "irishMarkets": int(
+            feed["market"].astype(str).str.contains(f" {IRISH_TAG} ", regex=False).sum()
+        ),
         # Markets whose canonical per-bet sum differs from Betfair's
         # whole-market gross, which the feed uses. Diagnostic only.
         "canonicalGrossMismatchMarkets": gross_mismatch_markets,
@@ -737,6 +746,8 @@ def build_market_results(
             f"recent markets given a country by start time were charged commission at "
             f"the other country's rate; the start-time rule may no longer hold."
         )
+    if irish_audit:
+        warnings.append(irish_audit.warning())
     logger.info(
         "Results feed: %d horse racing market(s) in the last %d days given a "
         "country by start time; commission rate disagreed on %d of %d checked; "

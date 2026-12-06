@@ -86,6 +86,10 @@ def test_website_names_seed_racing_tracks_and_nothing_else() -> None:
         "Horse Racing / Ascot (AUS) 4th Apr : R1 1400m 3yo",
         "Horse Racing / Ascot 17th Oct : 2m Grp 1",
         "Greyhound Racing / Mandurah (AUS) 31st Dec : R9 300m Gr5",
+        # The feed's Irish tag vouches for the plain track the racecard
+        # shows; kept, it would be a second "country" for Thurles.
+        "Horse Racing / Thurles (IRE) 3rd Dec : 2m Hrd",
+        "Horse Racing / Thurles 4th Dec : 2m Hrd",
         # Not evidence: a tag that is not a known country (a name has no
         # country code to say whether it is one), a guess, a pool event,
         # another sport, no date, junk.
@@ -102,6 +106,7 @@ def test_website_names_seed_racing_tracks_and_nothing_else() -> None:
         (7, "Ascot", "Ascot (AUS)"),
         (7, "Ascot", "Ascot"),
         (4339, "Mandurah", "Mandurah (AUS)"),
+        (7, "Thurles", "Thurles"),
     }
 
 

@@ -129,6 +129,16 @@ def _bets() -> pd.DataFrame:
             "20:10 Ascot",
             "Win",
         ),
+        # An Irish meeting, which the feed tags (the website does not).
+        (
+            "110",
+            "1.265000008",
+            "7",
+            "2026-11-13T13:35:00.000Z",
+            "-3.00",
+            "00:30 Thurles",
+            "Win",
+        ),
         # Held back: still partially settled.
         (
             "108",
@@ -173,6 +183,7 @@ def _store() -> pd.DataFrame:
         ("1.265000004", "2", "2026-11-13T05:53:59.000Z", "2", "24.13", "1.30", read),
         ("1.265000005", "7", "2026-11-14T09:15:00.000Z", "1", "0.07", "0.00", read),
         ("1.265000006", "3", "2026-11-12T22:00:00.000Z", "1", "12.00", "0.00", read),
+        ("1.265000008", "7", "2026-11-13T13:35:00.000Z", "1", "-3.00", "0.00", read),
     ]
     return pd.DataFrame(rows, columns=COMMISSION_COLUMNS)
 
@@ -210,22 +221,38 @@ def _status() -> pd.DataFrame:
         row("1.265000005", "CLOSED"),
         row("1.265000006", "OPEN", "2026-11-12T23:00:00Z", "", "2026-11-14T11:57:00Z"),
         row("1.265000007", "CLOSED"),
+        row("1.265000008", "CLOSED"),
     ]
     return pd.DataFrame(rows, columns=STATUS_COLUMNS)
 
 
 def _racecard() -> pd.DataFrame:
-    row = dict.fromkeys(RACECARD_COLUMNS, "") | {
-        "marketId": "1.251500100",
-        "eventTypeId": "7",
-        "eventName": "Morphettville (AUS) 14th Nov",
-        "venue": "Morphettville",
-        "countryCode": "AU",
-        "marketName": "R7 1200m Hcp",
-        "marketStartTime": "2026-11-14T07:01:00Z",
-        "capturedUtc": "2026-11-14T06:30:00Z",
-    }
-    return pd.DataFrame([row], columns=RACECARD_COLUMNS)
+    rows = [
+        dict.fromkeys(RACECARD_COLUMNS, "") | row
+        for row in (
+            {
+                "marketId": "1.251500100",
+                "eventTypeId": "7",
+                "eventName": "Morphettville (AUS) 14th Nov",
+                "venue": "Morphettville",
+                "countryCode": "AU",
+                "marketName": "R7 1200m Hcp",
+                "marketStartTime": "2026-11-14T07:01:00Z",
+                "capturedUtc": "2026-11-14T06:30:00Z",
+            },
+            {
+                "marketId": "1.265000008",
+                "eventTypeId": "7",
+                "eventName": "Thurles 13th Nov",
+                "venue": "Thurles",
+                "countryCode": "IE",
+                "marketName": "2m Mdn Hrd",
+                "marketStartTime": "2026-11-13T13:30:00Z",
+                "capturedUtc": "2026-11-13T13:00:00Z",
+            },
+        )
+    ]
+    return pd.DataFrame(rows, columns=RACECARD_COLUMNS)
 
 
 def build_contract_feed(directory: Path) -> None:
@@ -286,6 +313,10 @@ def test_the_fixture_covers_each_shape_the_dashboard_must_parse() -> None:
     )
     assert by_id.loc["1.265000002", "market"] == (
         "Greyhound Racing / Romford (Unknown) 14th Nov : Win"
+    )
+    # An Irish meeting carries a country the website name does not.
+    assert by_id.loc["1.265000008", "market"] == (
+        "Horse Racing / Thurles (IRE) 13th Nov : 2m Mdn Hrd"
     )
     assert set(feed["nameSource"]) == {"racecard", "fallback", "item_description"}
     # The outright is dated at its last leg, in Sydney time.
