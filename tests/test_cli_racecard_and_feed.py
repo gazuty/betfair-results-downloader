@@ -86,6 +86,52 @@ def test_export_market_results_writes_the_feed(tmp_path, capsys, monkeypatch) ->
     assert (tmp_path / META_FILENAME).exists()
 
 
+def test_export_market_results_tags_irish_meetings_and_audits_the_list(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    _use_creds(monkeypatch, tmp_path)
+    (tmp_path / "cleared_orders_cleaned.csv").write_text(
+        "betId,marketId,eventTypeId,settledDate,profit,evt_eventName,mkt_marketName\n"
+        "1,1.100,7,2026-11-13T13:35:00.000Z,-2.0,00:30 Thurles,Win\n"
+        "2,1.101,7,2026-11-13T14:05:00.000Z,-2.0,01:00 Kempton,Win\n"
+    )
+    cache = tmp_path / ".cache"
+    cache.mkdir()
+    (cache / "market_commission.csv").write_text(
+        "marketId,eventTypeId,settledDateUtc,betCount,grossProfit,commission,"
+        "fetchedUtc\n"
+        "1.100,7,2026-11-13T13:35:00.000Z,1,-2.00,0.00,2026-11-13T15:00:00Z\n"
+        "1.101,7,2026-11-13T14:05:00.000Z,1,-2.00,0.00,2026-11-13T15:00:00Z\n"
+    )
+    (cache / "market_settlement_status.csv").write_text(
+        "marketId,status,activeRunners,source,checkedUtc,firstPendingUtc,"
+        "closedObservedUtc,lastPendingUtc\n"
+        "1.100,CLOSED,0,book,2026-11-13T15:00:00Z,,2026-11-13T15:00:00Z,\n"
+        "1.101,CLOSED,0,book,2026-11-13T15:00:00Z,,2026-11-13T15:00:00Z,\n"
+    )
+    (cache / "venue_tracks.csv").write_text(
+        "eventTypeId,venue,track,source,firstSeenUtc\n"
+        "7,Thurles,Thurles,racecard,2026-11-01T00:00:00Z\n"
+        "7,Kempton,Kempton,racecard,2026-11-01T00:00:00Z\n"
+    )
+    # The racecard holds neither race, only an Irish course the list lacks.
+    (cache / "racecard.csv").write_text(
+        "marketId,eventTypeId,eventId,eventName,venue,countryCode,marketName,"
+        "marketStartTime,capturedUtc\n"
+        "1.900,7,9,Newcourse 13th Nov,Newcourse,IE,2m Hrd,"
+        "2026-11-13T13:00:00Z,2026-11-13T12:00:00Z\n"
+    )
+
+    assert main(["export-market-results"]) == 0
+
+    out = capsys.readouterr().out
+    assert "OK: Results feed: 2 markets" in out
+    assert "counts as UK (Newcourse)" in out
+    feed = (tmp_path / FEED_FILENAME).read_text()
+    assert "Horse Racing / Thurles (IRE) 14th Nov : Win" in feed
+    assert "Horse Racing / Kempton 14th Nov : Win" in feed
+
+
 def test_export_market_results_fails_without_a_canonical(
     tmp_path, capsys, monkeypatch
 ) -> None:

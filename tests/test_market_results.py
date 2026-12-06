@@ -29,6 +29,7 @@ from betfair_results_downloader.market_status import (
     resolve_status_path,
     save_market_status,
 )
+from betfair_results_downloader.racecard import RACECARD_COLUMNS
 
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=timezone.utc)
 
@@ -1590,3 +1591,115 @@ def test_from_disk_uses_the_venue_store_and_says_when_it_cannot(tmp_path: Path) 
         "Horse Racing / Ascot (Unknown) 13th Nov : Win"
     ]
     assert "venue store unreadable" in result.warnings[0]
+
+
+# --- Irish meetings ----------------------------------------------------------
+
+IRISH_STORE = pd.DataFrame(
+    [("7", "Kempton", "Kempton"), ("7", "Navan", "Navan")],
+    columns=["eventTypeId", "venue", "track"],
+)
+
+
+def _card(rows: list[tuple]) -> pd.DataFrame:
+    """(marketId, eventName, venue, countryCode); horse racing."""
+    return pd.DataFrame(
+        [
+            dict.fromkeys(RACECARD_COLUMNS, "")
+            | {
+                "marketId": market_id,
+                "eventTypeId": "7",
+                "eventName": event,
+                "venue": venue,
+                "countryCode": code,
+                "marketName": "2m Hrd",
+            }
+            for market_id, event, venue, code in rows
+        ],
+        columns=RACECARD_COLUMNS,
+    )
+
+
+def test_irish_meetings_are_tagged_whatever_named_them() -> None:
+    bets, store = _races(
+        [
+            # 100: named by the racecard. 101: a fallback at a venue the
+            # store knows. 102: British. 103: a venue never seen, which
+            # stays a guess nobody made rather than becoming Irish.
+            ("00:30 Thurles", "2026-11-13T13:35:00.000Z", "-2.00", "0.00"),
+            ("01:00 Navan", "2026-11-13T14:05:00.000Z", "-2.00", "0.00"),
+            ("01:30 Kempton", "2026-11-13T14:35:00.000Z", "-2.00", "0.00"),
+            ("02:00 Tramore", "2026-11-13T15:05:00.000Z", "-2.00", "0.00"),
+        ]
+    )
+    racecard = _card([("1.100", "Thurles 13th Nov", "Thurles", "IE")])
+
+    result = _build(bets, store, racecard=racecard, venue_store=IRISH_STORE)
+
+    assert result.feed["market"].tolist() == [
+        "Horse Racing / Thurles (IRE) 13th Nov : 2m Hrd",
+        "Horse Racing / Navan (IRE) 14th Nov : Win",
+        "Horse Racing / Kempton 14th Nov : Win",
+        "Horse Racing / Tramore (Unknown) 14th Nov : Win",
+    ]
+    assert result.feed["nameSource"].tolist() == [
+        "racecard",
+        "fallback",
+        "fallback",
+        "fallback",
+    ]
+    assert result.meta["irishMarkets"] == 2
+    assert result.meta["unknownCountryMarkets"] == 1
+    assert result.warnings == []
+
+
+def test_a_row_carried_from_an_older_feed_gets_the_tag_too() -> None:
+    bets, store = _races([("00:30 Cork", "2026-11-13T13:35:00.000Z", "-2.00", "0.00")])
+    cork = pd.DataFrame(
+        [("7", "Cork", "Cork")], columns=["eventTypeId", "venue", "track"]
+    )
+    first = _build(bets, store, venue_store=cork)
+    # A feed written before Irish meetings were tagged held the plain name.
+    older = _feed_rows(first).assign(market="Horse Racing / Cork 14th Nov : Win")
+    later_bets, later_store = _races([ELSEWHERE])
+    later_bets["marketId"] = later_store["marketId"] = "1.900"
+
+    later = build_market_results(
+        later_bets,
+        market_status=_closed_for(later_bets),
+        market_commission=later_store,
+        racecard=None,
+        catalogue=None,
+        previous_feed=older,
+        now=NOW,
+        venue_store=KEMPTON_STORE,
+    )
+
+    assert later.meta["carriedForwardMarkets"] == 1
+    assert sorted(later.feed["market"]) == [
+        "Horse Racing / Cork (IRE) 14th Nov : Win",
+        "Horse Racing / Kempton 13th Nov : Win",
+    ]
+
+
+def test_a_racecard_that_contradicts_the_course_list_warns() -> None:
+    bets, store = _races([ELSEWHERE])
+    racecard = _card(
+        [
+            ("1.501", "Newcourse 13th Nov", "Newcourse", "IE"),
+            ("1.502", "Naas 13th Nov", "Naas", "GB"),
+        ]
+    )
+
+    result = _build(bets, store, racecard=racecard, venue_store=KEMPTON_STORE)
+
+    assert len(result.warnings) == 1
+    assert "counts as UK (Newcourse)" in result.warnings[0]
+    assert "Naas (GB)" in result.warnings[0]
+
+
+def test_an_empty_feed_still_counts_no_irish_markets() -> None:
+    result = _build(_bets([]), _store([]))
+
+    assert len(result.feed) == 0
+    assert result.meta["irishMarkets"] == 0

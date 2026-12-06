@@ -54,6 +54,9 @@ SEED_COUNTRY_TAGS = frozenset(
 # brackets. A bracketed event in one of these is a pool-bet variant of the
 # plain meeting whatever its tag, known to this module or not.
 UNBRACKETED_COUNTRY_CODES = frozenset({"GB", "IE"})
+# The tag the feed adds to an Irish meeting (see :mod:`irish_courses`). The
+# website and the racecard never show it, so the store never holds it.
+IRISH_TAG_CODE = "IRE"
 _RE_BRACKETS = re.compile(r"\s*\([^)]*\)")
 # The trailing date on a racecard event name: "Morphettville (AUS) 14th Nov".
 _RE_EVENT_DATE = re.compile(r"\s+\d{1,2}(?:st|nd|rd|th)\s+[A-Za-z]{3}$")
@@ -189,7 +192,8 @@ def observations_from_names(names: Iterable[Any]) -> set[Observation]:
     meaning "Ascot (AUS)". A name that is not racing, has no event date, or
     whose track is not a plain one or tagged with a known country (a
     pool-bet event, a track already marked Unknown) is skipped: the seed
-    must not teach the store a guess.
+    must not teach the store a guess. The feed's own Irish tag is dropped,
+    "Thurles (IRE)" vouching for plain "Thurles" as the racecard shows it.
     """
     found: set[Observation] = set()
     for name in names:
@@ -204,6 +208,11 @@ def observations_from_names(names: Iterable[Any]) -> set[Observation]:
         if numeric is None or track == event or not is_country_track(track):
             continue
         tag = track_tag(track)
+        if tag == IRISH_TAG_CODE and numeric == EVENTTYPE_HORSES:
+            # A feed or dashboard name. The store holds the racecard's plain
+            # track; "Thurles (IRE)" beside it would read as a second
+            # country and make every Thurles fallback Unknown.
+            track, tag = bare_venue(track), None
         if tag is not None and tag not in SEED_COUNTRY_TAGS:
             continue
         found.add((numeric, bare_venue(track), track))
