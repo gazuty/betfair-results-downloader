@@ -1,8 +1,8 @@
 # Exact versions of the runtime dependencies (pyproject.toml) that the
 # scheduled job is run with, so the installed set is recorded and can be
 # audited. Resolved on Python 3.14 on macOS; checked in CI on 3.14 on Linux.
-# Needs Python 3.12 or newer (the numpy pin). Not for Windows: pandas needs
-# tzdata there and it is not pinned here. Elsewhere use: pip install -e .
+# Needs Python 3.12 or newer (the numpy pin). Not resolved or checked on
+# Windows. Elsewhere use: pip install -e .
 # Install with:
 #   pip install --no-deps -r requirements.lock.txt && pip install --no-deps -e . && pip check
 # To change one: upgrade it in a fresh venv, run the tests, then replace
