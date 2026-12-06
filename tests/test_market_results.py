@@ -24,12 +24,12 @@ from betfair_results_downloader.market_results import (
     build_market_results_from_disk,
     write_market_results,
 )
-from betfair_results_downloader.racecard import RACECARD_COLUMNS
 from betfair_results_downloader.market_status import (
     STATUS_COLUMNS,
     resolve_status_path,
     save_market_status,
 )
+from betfair_results_downloader.racecard import RACECARD_COLUMNS
 
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=timezone.utc)
 
@@ -1694,7 +1694,7 @@ def test_a_racecard_that_contradicts_the_course_list_warns() -> None:
     result = _build(bets, store, racecard=racecard, venue_store=KEMPTON_STORE)
 
     assert len(result.warnings) == 1
-    assert "Horse Racing / Newcourse" in result.warnings[0]
+    assert "counts as UK (Newcourse)" in result.warnings[0]
     assert "Naas (GB)" in result.warnings[0]
 
 

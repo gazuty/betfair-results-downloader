@@ -49,6 +49,7 @@ def test_an_irish_meeting_gets_the_tag_before_its_date(name: str, tagged: str) -
         "Football / Cork v Galway : Match Odds",
         # Not a website-style name.
         "Horse Racing / Thurles 3rd Dec",
+        "Horse Racing /  Thurles 3rd Dec : 2m Hrd",
         "Thurles",
         "",
     ],
@@ -117,13 +118,23 @@ def test_an_irish_meeting_the_rule_misses_is_reported_once() -> None:
 
     found = course_list_disagreements(racecard)
 
-    assert found.irish_not_tagged == (
-        "Horse Racing / Newcourse",
-        "event type 4339 / Shelbourne Park",
-    )
+    assert found.irish_not_tagged == ("Newcourse",)
+    assert found.irish_other_sport == ("event type 4339 / Shelbourne Park",)
     assert found.tagged_not_irish == ()
-    assert "still counts as UK (Horse Racing / Newcourse, event type 4339" in (
-        found.warning()
+    assert found.warning() == (
+        "⚠️ Results feed: the racecard shows Irish horse racing the feed still "
+        "counts as UK (Newcourse); IRISH_COURSES in irish_courses.py needs "
+        "correcting. Irish meetings outside horse racing count as UK (event type "
+        "4339 / Shelbourne Park); the Irish tag covers horse racing only."
+    )
+
+
+def test_an_irish_greyhound_meeting_alone_does_not_blame_the_course_list() -> None:
+    found = course_list_disagreements(_racecard([("4339", "Limerick 3rd Dec", "IE")]))
+
+    assert found.warning() == (
+        "⚠️ Results feed: Irish meetings outside horse racing count as UK (event "
+        "type 4339 / Limerick); the Irish tag covers horse racing only."
     )
 
 

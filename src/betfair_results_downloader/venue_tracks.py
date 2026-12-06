@@ -208,7 +208,7 @@ def observations_from_names(names: Iterable[Any]) -> set[Observation]:
         if numeric is None or track == event or not is_country_track(track):
             continue
         tag = track_tag(track)
-        if tag == IRISH_TAG_CODE:
+        if tag == IRISH_TAG_CODE and numeric == EVENTTYPE_HORSES:
             # A feed or dashboard name. The store holds the racecard's plain
             # track; "Thurles (IRE)" beside it would read as a second
             # country and make every Thurles fallback Unknown.

@@ -92,7 +92,9 @@ def tag_irish_market(name: Any) -> Any:
     if not separator:
         return name
     track = event_track(event)
-    if track not in IRISH_COURSES:
+    # The second test keeps the slice below honest for an event that does
+    # not begin with its track (stray leading space in an older feed).
+    if track not in IRISH_COURSES or not event.startswith(track):
         return name
     when = event[len(track) :]
     return f"{_HORSE_PREFIX}{track} {IRISH_TAG}{when}{separator}{market}"
@@ -107,15 +109,19 @@ def tag_irish_markets(names: pd.Series) -> pd.Series:
 class CourseListDisagreements:
     """Where the racecard's country codes and :data:`IRISH_COURSES` differ."""
 
-    # Meetings the racecard codes as Irish that the feed will not tag:
-    # a horse racing course missing from the list (or spelt differently),
-    # or a meeting in a sport the rule does not cover. "Sport / Track".
+    # Horse racing courses the racecard codes as Irish that are missing
+    # from the list (or spelt differently there).
     irish_not_tagged: tuple[str, ...] = ()
+    # Irish meetings in a sport the rule does not cover (greyhounds), which
+    # no change to the list can tag. "event type N / Track".
+    irish_other_sport: tuple[str, ...] = ()
     # Listed courses the racecard codes as another country. "Track (code)".
     tagged_not_irish: tuple[str, ...] = ()
 
     def __bool__(self) -> bool:
-        return bool(self.irish_not_tagged or self.tagged_not_irish)
+        return bool(
+            self.irish_not_tagged or self.irish_other_sport or self.tagged_not_irish
+        )
 
     def warning(self) -> Optional[str]:
         """One line for the run's alert; ``None`` when the two agree."""
@@ -124,18 +130,27 @@ class CourseListDisagreements:
         parts = []
         if self.irish_not_tagged:
             parts.append(
-                f"the racecard shows Irish meetings the feed still counts as UK "
-                f"({', '.join(self.irish_not_tagged)})"
+                f"the racecard shows Irish horse racing the feed still counts as "
+                f"UK ({', '.join(self.irish_not_tagged)})"
             )
         if self.tagged_not_irish:
             parts.append(
                 f"the feed tags as Irish courses the racecard places elsewhere "
                 f"({', '.join(self.tagged_not_irish)})"
             )
-        return (
-            f"⚠️ Results feed: {' and '.join(parts)}; "
-            f"IRISH_COURSES in irish_courses.py needs correcting."
-        )
+        sentences = []
+        if parts:
+            sentences.append(
+                f"{' and '.join(parts)}; IRISH_COURSES in irish_courses.py needs "
+                f"correcting."
+            )
+        if self.irish_other_sport:
+            sentences.append(
+                f"Irish meetings outside horse racing count as UK "
+                f"({', '.join(self.irish_other_sport)}); the Irish tag covers "
+                f"horse racing only."
+            )
+        return f"⚠️ Results feed: {' '.join(sentences)}"
 
 
 def _event_type(value: Any) -> Optional[int]:
@@ -159,6 +174,7 @@ def course_list_disagreements(
     if racecard is None or racecard.empty or "countryCode" not in racecard.columns:
         return CourseListDisagreements()
     not_tagged: set[str] = set()
+    other_sport: set[str] = set()
     not_irish: set[str] = set()
     for event_type_id, event_name, code in zip(
         racecard["eventTypeId"], racecard["eventName"], racecard["countryCode"]
@@ -169,12 +185,14 @@ def course_list_disagreements(
             continue
         horses = _event_type(event_type_id) == EVENTTYPE_HORSES
         listed = horses and track in IRISH_COURSES
-        if code == IRISH_COUNTRY_CODE and not listed:
-            sport = "Horse Racing" if horses else f"event type {event_type_id}"
-            not_tagged.add(f"{sport} / {track}")
+        if code == IRISH_COUNTRY_CODE and not horses:
+            other_sport.add(f"event type {event_type_id} / {track}")
+        elif code == IRISH_COUNTRY_CODE and not listed:
+            not_tagged.add(track)
         elif code != IRISH_COUNTRY_CODE and listed:
             not_irish.add(f"{track} ({code})")
     return CourseListDisagreements(
         irish_not_tagged=tuple(sorted(not_tagged)),
+        irish_other_sport=tuple(sorted(other_sport)),
         tagged_not_irish=tuple(sorted(not_irish)),
     )

@@ -90,6 +90,8 @@ def test_website_names_seed_racing_tracks_and_nothing_else() -> None:
         # shows; kept, it would be a second "country" for Thurles.
         "Horse Racing / Thurles (IRE) 3rd Dec : 2m Hrd",
         "Horse Racing / Thurles 4th Dec : 2m Hrd",
+        # The tag is horse racing's; on a greyhound name it is no known country.
+        "Greyhound Racing / Limerick (IRE) 3rd Dec : A1 525y",
         # Not evidence: a tag that is not a known country (a name has no
         # country code to say whether it is one), a guess, a pool event,
         # another sport, no date, junk.

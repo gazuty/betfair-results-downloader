@@ -126,7 +126,7 @@ def test_export_market_results_tags_irish_meetings_and_audits_the_list(
 
     out = capsys.readouterr().out
     assert "OK: Results feed: 2 markets" in out
-    assert "counts as UK (Horse Racing / Newcourse)" in out
+    assert "counts as UK (Newcourse)" in out
     feed = (tmp_path / FEED_FILENAME).read_text()
     assert "Horse Racing / Thurles (IRE) 14th Nov : Win" in feed
     assert "Horse Racing / Kempton 14th Nov : Win" in feed
