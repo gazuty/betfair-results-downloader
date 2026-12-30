@@ -678,3 +678,33 @@ def test_a_grouped_row_without_profit_is_skipped_not_stored_as_zero(caplog) -> N
     # A real zero is still a result.
     zero = cm._parse_grouped_row(_grouped("1.30", 0.0, 0.0))
     assert zero is not None and zero.gross_profit == 0.0
+
+
+def test_a_market_read_twice_in_one_run_is_counted_once(tmp_path: Path) -> None:
+    """
+    An ever-pending market that settles inside the window is read by the
+    window call and again by id. The run message must not report its
+    commission twice.
+    """
+    rows = [_grouped("1.30", 11.0, 0.6, settledDate="2026-09-12T10:00:00.000Z")]
+    status = _status_frame(
+        _status(
+            "1.30",
+            "CLOSED",
+            first_pending="2026-08-20T00:00:00Z",
+            closed="2026-09-13T08:00:00Z",
+        )
+    )
+
+    result = cm.update_market_commission(
+        client=_FakeClient(rows),
+        cache_dir=tmp_path / ".cache",
+        from_dt=NOW - timedelta(days=1),
+        to_dt=NOW,
+        df_status=status,
+        now=NOW,
+        sleep_seconds=0.0,
+    )
+
+    assert result.requeried == 1
+    assert "0.60 commission in this read" in result.message

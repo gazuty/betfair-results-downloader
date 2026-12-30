@@ -53,6 +53,7 @@ from typing import Any
 import pandas as pd
 
 from .commission import (
+    DEFAULT_RECENT_DAYS,
     DEFAULT_REQUERY_LOOKBACK_DAYS,
     load_market_commission,
     resolve_commission_path,
@@ -737,7 +738,11 @@ def build_market_results(
         warnings.append(
             f"⚠️ Results feed: {len(held_with_id):,} market(s) held back for "
             f"unknown commission, the oldest settled {oldest_unknown_hours:.0f}h "
-            f"ago; they stay off the dashboard until a run reads their commission."
+            f"ago; they stay off the dashboard until a run reads their commission. "
+            f"Scheduled runs retry markets settled in the last "
+            f"{DEFAULT_RECENT_DAYS} days; for older ones run "
+            f"'betfair-results backfill-commission --from YYYY-MM-DD --to "
+            f"YYYY-MM-DD' over the days they settled."
         )
     if rate_check.alarming:
         warnings.append(

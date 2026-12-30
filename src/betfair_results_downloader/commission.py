@@ -660,7 +660,11 @@ def update_market_commission(
 
     merged = merge_commission(df_commission, observed, now=now)
     save_market_commission(merged, path)
-    total_commission = sum(o.commission for o in observed)
+    # A market read in the window and again by id appears twice in
+    # ``observed``; the later read is the one stored, so it is the one
+    # counted, or the message would report that market's commission twice.
+    latest_read = {decimal_key(o.market_id): o for o in observed}
+    total_commission = sum(o.commission for o in latest_read.values())
     msg = (
         f"Commission: read {window_count:,} market(s) in window and "
         f"{len(requery):,} re-queried; {len(merged):,} market(s) on file; "

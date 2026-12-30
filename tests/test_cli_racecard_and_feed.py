@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import plistlib
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -180,7 +181,11 @@ def test_install_racecard_replaces_a_loaded_copy(tmp_path: Path, monkeypatch) ->
 
 
 def test_uninstall_racecard_removes_the_plist(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(launchd.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(
+        launchd.subprocess,
+        "run",
+        lambda args, **_kw: subprocess.CompletedProcess(args, 0, "", ""),
+    )
     target = tmp_path / "racecard.plist"
     target.write_bytes(b"x")
     with patch.object(launchd, "RACECARD_PLIST_PATH", target):
@@ -282,3 +287,92 @@ def test_schedule_dispatches_the_retry_actions_and_reports_the_job(
         "retry job     : installed=False loaded=False (run 'schedule install-retry')"
         in capsys.readouterr().out
     )
+
+
+def test_uninstall_needs_no_credentials(tmp_path, capsys, monkeypatch) -> None:
+    """A broken configuration must never stop a job being switched off."""
+
+    def no_credentials():
+        raise AssertionError("uninstall must not read credentials.json")
+
+    monkeypatch.setattr(
+        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        no_credentials,
+    )
+    fake = _FakeInstaller()
+    monkeypatch.setattr(
+        "betfair_results_downloader.scheduler.installers.get_installer", lambda: fake
+    )
+    assert main(["schedule", "uninstall-retry"]) == 0
+    assert main(["schedule", "uninstall-racecard"]) == 0
+    assert fake.calls == ["uninstall_retry", "uninstall_racecard"]
+
+
+def test_uninstall_names_the_jobs_it_leaves_installed(capsys, monkeypatch) -> None:
+    class _Installer(_FakeInstaller):
+        def uninstall(self):
+            self.calls.append("uninstall")
+            return {"ok": True, "message": "uninstalled scheduler"}
+
+    fake = _Installer()
+    monkeypatch.setattr(
+        "betfair_results_downloader.scheduler.installers.get_installer", lambda: fake
+    )
+    assert main(["schedule", "uninstall"]) == 0
+    out = capsys.readouterr().out
+    # The fake reports the racecard job installed and the retry job absent.
+    assert "the racecard job is still installed" in out
+    assert "schedule uninstall-racecard" in out
+    assert "retry job is still installed" not in out
+
+
+def test_uninstall_fails_when_launchd_keeps_the_job(tmp_path, monkeypatch) -> None:
+    """
+    bootout can fail while the job stays loaded; saying "uninstalled" then
+    would be false, because the job keeps firing until logout.
+    """
+
+    def fake_run(args, **_kw):
+        if args[:2] == ["launchctl", "bootout"]:
+            return subprocess.CompletedProcess(args, 5, "", "Input/output error")
+        listing = f"-\t0\t{launchd.RETRY_LABEL}\n"
+        return subprocess.CompletedProcess(args, 0, listing, "")
+
+    monkeypatch.setattr(launchd.subprocess, "run", fake_run)
+    target = tmp_path / "retry.plist"
+    target.write_bytes(b"x")
+    with patch.object(launchd, "RETRY_PLIST_PATH", target):
+        result = launchd.LaunchdInstaller().uninstall_retry()
+    assert result["ok"] is False
+    assert "still has" in result["message"]
+    assert "Input/output error" in result["message"]
+    assert "launchctl bootout" in result["message"]
+    assert not target.exists(), "the plist goes so the job cannot return at login"
+
+
+def test_uninstall_tolerates_a_bootout_failure_when_the_job_was_not_loaded(
+    tmp_path, monkeypatch
+) -> None:
+    def fake_run(args, **_kw):
+        if args[:2] == ["launchctl", "bootout"]:
+            return subprocess.CompletedProcess(args, 3, "", "No such process")
+        return subprocess.CompletedProcess(args, 0, "-\t0\tcom.example.other\n", "")
+
+    monkeypatch.setattr(launchd.subprocess, "run", fake_run)
+    target = tmp_path / "scheduler.plist"
+    target.write_bytes(b"x")
+    with patch.object(launchd, "PLIST_PATH", target):
+        result = launchd.LaunchdInstaller().uninstall()
+    assert result["ok"] is True
+    assert not target.exists()
+
+
+def test_a_label_that_only_starts_the_same_is_not_this_job(monkeypatch) -> None:
+    listing = f"-\t0\t{launchd.LABEL}.retry\n"
+    monkeypatch.setattr(
+        launchd.subprocess,
+        "run",
+        lambda args, **_kw: subprocess.CompletedProcess(args, 0, listing, ""),
+    )
+    assert launchd._is_loaded(launchd.LABEL) is False
+    assert launchd._is_loaded(f"{launchd.LABEL}.retry") is True

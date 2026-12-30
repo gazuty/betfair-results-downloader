@@ -54,7 +54,7 @@ def test_an_invalid_response_says_how_big_the_reply_was_not_what_was_in_it() -> 
     exc = InvalidResponse(f"Invalid response received: {reply}")
     short = brief_error(exc)
     assert short == (
-        f"InvalidResponse: Betfair's reply was missing required fields "
+        f"InvalidResponse: Betfair's reply could not be read "
         f"({len(str(exc)):,} characters; full text in the log)"
     )
     assert "marketId" not in short
@@ -120,3 +120,17 @@ def test_an_oversized_error_code_cannot_bloat_the_short_form() -> None:
         f"Error: {{'message': '{'M' * 5000}', 'errorCode': '{'C' * 5000}'}}"
     )
     assert len(brief_error(exc)) < 400
+
+
+def test_a_login_timeout_names_the_session_call_not_none() -> None:
+    """Login, keep-alive and logout raise without a method name."""
+    exc = APIError(
+        "None \nParams: None \nException: HTTPSConnectionPool(host="
+        "'identitysso-cert.example', port=443): Read timed out. (read timeout=16)"
+    )
+    short = brief_error(exc)
+    assert short.startswith(
+        "APIError: Betfair session call (login, keep-alive or logout) failed: "
+    )
+    assert "Read timed out" in short
+    assert "None failed" not in short

@@ -7,7 +7,7 @@ run died on a single un-retried login (cert-SSO read timeout), and 2026-07-19
 shows the same shape as a connection reset. Both were momentary; neither got
 a second attempt.
 
-Also load-bearing: betfairlightweight's StatusCodeError (HTTP 429/502/503)
+Also load-bearing: betfairlightweight's StatusCodeError (a bare HTTP status such as 429 or 503)
 subclasses BetfairError, NOT APIError, so an ``except APIError`` retry can
 never see a rate-limit response however its message is matched.
 """
@@ -36,6 +36,10 @@ def chunked(seq: Iterable[T], n: int) -> Iterable[list[T]]:
 # betfairlightweight wraps into APIError text.
 _TRANSIENT_API_MARKERS = (
     "TIMEOUT_ERROR",
+    # Betfair's two "ask again shortly" codes. Backing off is the documented
+    # response to both; failing the whole run on the first one is not.
+    "SERVICE_BUSY",
+    "TOO_MANY_REQUESTS",
     "ANGX-0010",
     "timed out",
     "Connection aborted",
@@ -45,7 +49,9 @@ _TRANSIENT_API_MARKERS = (
     "Temporary failure in name resolution",
 )
 
-_TRANSIENT_STATUS_MARKERS = ("429", "502", "503", "504")
+# 500 is included: Betfair's gateway answers it for momentary faults, and a
+# genuinely broken request comes back as an APIError body, not a bare status.
+_TRANSIENT_STATUS_MARKERS = ("429", "500", "502", "503", "504")
 
 
 def is_transient_betfair_error(exc: Exception) -> bool:

@@ -21,6 +21,7 @@ import re
 DEFAULT_LIMIT = 200
 
 _FULL_TEXT_NOTE = "full text in the log"
+_SESSION_CALL = "Betfair session call (login, keep-alive or logout)"
 
 _RE_ERROR_CODE = re.compile(r"'errorCode':\s*'([^']+)'")
 _RE_ERROR_MESSAGE = re.compile(r"'message':\s*'([^']+)'")
@@ -38,7 +39,9 @@ def brief_error(exc: BaseException, limit: int = DEFAULT_LIMIT) -> str:
       (ANGX-0006)``.
     - A Betfair call that got no answer becomes the call and its cause:
       ``APIError: SportsAPING/v1.0/listClearedOrders failed: ReadTimeout``.
-    - An ``InvalidResponse`` says the reply could not be used and how large
+    - A login, keep-alive or logout failure, which carries no call name, is
+      named as a session call.
+    - An ``InvalidResponse`` says the reply could not be read and how large
       it was, not what it contained.
     - Anything else keeps its own message on one line, cut at ``limit``
       characters with a note that the rest is in the log.
@@ -50,7 +53,12 @@ def brief_error(exc: BaseException, limit: int = DEFAULT_LIMIT) -> str:
         # betfairlightweight's APIError: the call on the first line, then the
         # request parameters, the underlying exception and, when Betfair
         # answered, its error body.
-        call = _cut(text.splitlines()[0].strip() or "Betfair call", limit)
+        call = text.splitlines()[0].strip()
+        if call in ("", "None"):
+            # Login, keep-alive and logout raise with no method name, which
+            # used to read "APIError: None failed".
+            call = _SESSION_CALL
+        call = _cut(call, limit)
         code = _RE_ERROR_CODE.search(text)
         message = _RE_ERROR_MESSAGE.search(text)
         cause = _RE_CAUSE.search(text)
@@ -67,8 +75,11 @@ def brief_error(exc: BaseException, limit: int = DEFAULT_LIMIT) -> str:
         return f"{name}: {call} failed"
 
     if name == "InvalidResponse" or text.lstrip().startswith("Invalid response"):
+        # Raised both for a reply that is not JSON at all (an HTML error
+        # page, say) and for JSON without the expected fields, so the short
+        # form claims neither.
         return (
-            f"{name}: Betfair's reply was missing required fields "
+            f"{name}: Betfair's reply could not be read "
             f"({len(text):,} characters; {_FULL_TEXT_NOTE})"
         )
 

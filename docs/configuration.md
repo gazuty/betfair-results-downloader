@@ -20,7 +20,7 @@ Full annotated `credentials.json` schema. Fields marked **required** are mandato
 | `enable_azure_sql` | bool | `false` | ✅ | Master toggle for Azure publishing |
 | `dry_run` | bool | `true` | ✅ | Second safety gate — must be `false` to actually write to DB |
 | `snapshot_retention_days` | integer | `14` | Optional | Number of dated snapshot files to keep; older snapshots are deleted after each run. Set to `0` to disable pruning |
-| `compress_snapshots` | bool | `true` | Optional | Write dated snapshots as gzip (`.csv.gz`, ~18× smaller). The canonical CSV is always uncompressed |
+| `compress_snapshots` | bool | `true` | Optional | Write dated snapshots as gzip (`.csv.gz`, ~18× smaller). The canonical CSV is always uncompressed. Backups copy compressed snapshots only, so leave this on if you set a backup folder |
 | `canonical_archive_months` | integer | `12` | Optional | Rows settled longer ago than this move from the canonical CSV into yearly `cleared_orders_archive_YYYY.csv.gz` files after each run. Set to `0` to disable archival |
 
 > **Note:** downloads always fetch *all* settled orders on the account; sport

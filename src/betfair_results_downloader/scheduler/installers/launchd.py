@@ -355,6 +355,60 @@ def _installed_times() -> list[str]:
     )
 
 
+def _is_loaded(label: str) -> bool:
+    """Whether launchd currently has a job with exactly this label loaded."""
+    result = subprocess.run(
+        ["launchctl", "list"], capture_output=True, text=True, check=False
+    )
+    return any(line.split()[-1:] == [label] for line in result.stdout.splitlines())
+
+
+def _remove_job(label: str, plist_path: Path, dry_run: bool) -> dict[str, Any]:
+    """
+    Unload one job and remove its plist, then confirm launchd let go of it.
+
+    A failed ``bootout`` is normal when the job was not loaded, so its exit
+    code proves nothing either way. What matters is whether the job is still
+    loaded afterwards: if it is, it will keep firing until logout, and
+    reporting "uninstalled" would be false. The plist is removed regardless,
+    so the job cannot come back at the next login.
+    """
+    if not plist_path.exists():
+        return {
+            "ok": True,
+            "message": f"Plist not found at {plist_path} — nothing to uninstall.",
+        }
+    if dry_run:
+        return {
+            "ok": True,
+            "message": f"Dry run: would unload {label} and remove {plist_path}.",
+        }
+
+    target = f"gui/{_get_gui_uid()}/{label}"
+    bootout = subprocess.run(
+        ["launchctl", "bootout", target],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    plist_path.unlink(missing_ok=True)
+
+    if _is_loaded(label):
+        detail = (bootout.stderr or "").strip() or f"exit {bootout.returncode}"
+        return {
+            "ok": False,
+            "message": (
+                f"FAIL: removed {plist_path}, but launchd still has {label} "
+                f"loaded ({detail}). It will keep running until you log out; "
+                f"to stop it now run: launchctl bootout {target}"
+            ),
+        }
+    return {
+        "ok": True,
+        "message": f"Uninstalled {label}. Plist removed from {plist_path}.",
+    }
+
+
 # launchd can refuse a bootstrap that follows a bootout too closely, while
 # it is still tearing the old job down ("Bootstrap failed: 5: Input/output
 # error"). One retry after this pause covers it.
@@ -483,43 +537,12 @@ class LaunchdInstaller:
 
     def uninstall(self, dry_run: bool = False) -> dict[str, Any]:
         """
-        Unload the LaunchAgent and remove the plist file.
+        Unload the scheduler job and remove its plist.
 
-        Returns
-        -------
-        dict
-            ``{"ok": bool, "message": str}``
+        Returns ``{"ok": bool, "message": str}``; ``ok`` is false when launchd
+        still has the job loaded afterwards.
         """
-        if not PLIST_PATH.exists():
-            return {
-                "ok": True,
-                "message": f"Plist not found at {PLIST_PATH} — nothing to uninstall.",
-            }
-
-        if dry_run:
-            # Report without touching anything. This previously deleted the
-            # plist and only skipped the launchctl call, so a dry run
-            # uninstalled the schedule.
-            return {
-                "ok": True,
-                "message": f"Dry run: would unload {LABEL} and remove {PLIST_PATH}.",
-            }
-
-        uid = _get_gui_uid()
-        # bootout may fail if not currently loaded — that's fine
-        subprocess.run(
-            ["launchctl", "bootout", f"gui/{uid}/{LABEL}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
-        PLIST_PATH.unlink(missing_ok=True)
-
-        return {
-            "ok": True,
-            "message": f"Uninstalled {LABEL}. Plist removed from {PLIST_PATH}.",
-        }
+        return _remove_job(LABEL, PLIST_PATH, dry_run)
 
     def install_racecard(
         self,
@@ -568,32 +591,7 @@ class LaunchdInstaller:
 
     def uninstall_racecard(self, dry_run: bool = False) -> dict[str, Any]:
         """Unload the racecard job and remove its plist."""
-        if not RACECARD_PLIST_PATH.exists():
-            return {
-                "ok": True,
-                "message": (
-                    f"Plist not found at {RACECARD_PLIST_PATH} — nothing to uninstall."
-                ),
-            }
-        if dry_run:
-            return {
-                "ok": True,
-                "message": (
-                    f"Dry run: would unload {RACECARD_LABEL} and remove "
-                    f"{RACECARD_PLIST_PATH}."
-                ),
-            }
-        subprocess.run(
-            ["launchctl", "bootout", f"gui/{_get_gui_uid()}/{RACECARD_LABEL}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        RACECARD_PLIST_PATH.unlink(missing_ok=True)
-        return {
-            "ok": True,
-            "message": f"Uninstalled {RACECARD_LABEL}. Plist removed.",
-        }
+        return _remove_job(RACECARD_LABEL, RACECARD_PLIST_PATH, dry_run)
 
     def install_retry(
         self,
@@ -644,38 +642,12 @@ class LaunchdInstaller:
 
     def uninstall_retry(self, dry_run: bool = False) -> dict[str, Any]:
         """Unload the retry job and remove its plist."""
-        if not RETRY_PLIST_PATH.exists():
-            return {
-                "ok": True,
-                "message": f"Plist not found at {RETRY_PLIST_PATH} — nothing to uninstall.",
-            }
-        if dry_run:
-            return {
-                "ok": True,
-                "message": f"Dry run: would unload {RETRY_LABEL} and remove {RETRY_PLIST_PATH}.",
-            }
-        subprocess.run(
-            ["launchctl", "bootout", f"gui/{_get_gui_uid()}/{RETRY_LABEL}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        RETRY_PLIST_PATH.unlink(missing_ok=True)
-        return {"ok": True, "message": f"Uninstalled {RETRY_LABEL}. Plist removed."}
+        return _remove_job(RETRY_LABEL, RETRY_PLIST_PATH, dry_run)
 
     def retry_status(self) -> dict[str, Any]:
         """Whether the retry job is installed and loaded."""
         installed = RETRY_PLIST_PATH.exists()
-        loaded = False
-        if installed:
-            result = subprocess.run(
-                ["launchctl", "list"], capture_output=True, text=True, check=False
-            )
-            loaded = any(
-                line.split()[-1:] == [RETRY_LABEL]
-                for line in result.stdout.splitlines()
-            )
-        return {"installed": installed, "loaded": loaded}
+        return {"installed": installed, "loaded": installed and _is_loaded(RETRY_LABEL)}
 
     def openssl_guard_status(self) -> list[str]:
         """
@@ -691,16 +663,10 @@ class LaunchdInstaller:
     def racecard_status(self) -> dict[str, Any]:
         """Whether the racecard job is installed and loaded."""
         installed = RACECARD_PLIST_PATH.exists()
-        loaded = False
-        if installed:
-            result = subprocess.run(
-                ["launchctl", "list"], capture_output=True, text=True, check=False
-            )
-            loaded = any(
-                line.split()[-1:] == [RACECARD_LABEL]
-                for line in result.stdout.splitlines()
-            )
-        return {"installed": installed, "loaded": loaded}
+        return {
+            "installed": installed,
+            "loaded": installed and _is_loaded(RACECARD_LABEL),
+        }
 
     def status(self) -> dict[str, Any]:
         """

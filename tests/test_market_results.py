@@ -557,6 +557,7 @@ def test_a_zero_commission_above_15_cents_stays_held_however_late_it_is_read() -
     assert result.feed.empty
     assert result.meta["heldCommissionUnknownMarkets"] == 1
     assert "held back for unknown commission" in result.warnings[0]
+    assert "backfill-commission" in result.warnings[0]
 
 
 def test_a_small_zero_confirmed_after_settlement_is_published() -> None:

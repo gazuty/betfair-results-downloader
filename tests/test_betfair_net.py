@@ -32,6 +32,8 @@ class TestTransientClassification:
         "msg",
         [
             "TIMEOUT_ERROR",
+            "SERVICE_BUSY",
+            "TOO_MANY_REQUESTS",
             "ANGX-0010",
             "HTTPSConnectionPool(host='identitysso-cert.betfair.com', port=443): "
             "Read timed out. (read timeout=16)",
@@ -44,7 +46,7 @@ class TestTransientClassification:
     def test_genuine_api_error_is_not_transient(self) -> None:
         assert not is_transient_betfair_error(_api_error("INVALID_SESSION_INFORMATION"))
 
-    @pytest.mark.parametrize("code", ["429", "502", "503", "504"])
+    @pytest.mark.parametrize("code", ["429", "500", "502", "503", "504"])
     def test_rate_limit_status_codes_are_transient(self, code) -> None:
         assert is_transient_betfair_error(_status_error(f"Status code error: {code}"))
 

@@ -23,6 +23,7 @@ import contextlib
 import re
 import sys
 from functools import partial
+from typing import Any
 
 from .config import parse_user_settings
 
@@ -1212,6 +1213,34 @@ def _cmd_dm_report(args: argparse.Namespace) -> int:
     return 0
 
 
+_UNINSTALL_ACTIONS = ("uninstall", "uninstall-racecard", "uninstall-retry")
+
+
+def _uninstall_job(installer: Any, action: str) -> int:
+    """
+    Remove one scheduled job and say which of the other jobs remain.
+
+    Each job is removed by its own action, so ``schedule uninstall`` alone
+    leaves the retry and racecard jobs running. Saying so here stops a user
+    believing everything is off when two jobs still fire.
+    """
+    remove = getattr(installer, action.replace("-", "_"))
+    result = remove()
+    print(result["message"])
+    if action == "uninstall":
+        remaining = (
+            ("retry", installer.retry_status(), "uninstall-retry"),
+            ("racecard", installer.racecard_status(), "uninstall-racecard"),
+        )
+        for job, status, remedy in remaining:
+            if status["installed"]:
+                print(
+                    f"NOTE: the {job} job is still installed; "
+                    f"run 'betfair-results schedule {remedy}' to remove it."
+                )
+    return 0 if result["ok"] else 1
+
+
 def _cmd_schedule(args: argparse.Namespace) -> int:
     """
     Install, uninstall, query status, or show logs for the platform scheduler.
@@ -1229,8 +1258,6 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
 
     from pathlib import Path
 
-    _creds, schedule_cfg = _load_creds_and_schedule()
-
     try:
         from .scheduler.installers import get_installer
 
@@ -1240,6 +1267,14 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
         return 1
 
     action = args.action
+
+    # Removing a job needs nothing from credentials.json, so it is handled
+    # before the file is read: a broken or missing configuration must never
+    # be the reason a scheduled job cannot be switched off.
+    if action in _UNINSTALL_ACTIONS:
+        return _uninstall_job(installer, action)
+
+    _creds, schedule_cfg = _load_creds_and_schedule()
 
     if action in ("install", "install-retry"):
         # The times go into the launchd job, so they are checked here even
@@ -1290,11 +1325,6 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
         print(result["message"])
         return 0 if result["ok"] else 1
 
-    if action == "uninstall":
-        result = installer.uninstall()
-        print(result["message"])
-        return 0 if result["ok"] else 1
-
     if action == "install-racecard":
         import sys
 
@@ -1305,11 +1335,6 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
             venv_python_path=Path(sys.executable),
             log_dir=log_dir,
         )
-        print(result["message"])
-        return 0 if result["ok"] else 1
-
-    if action == "uninstall-racecard":
-        result = installer.uninstall_racecard()
         print(result["message"])
         return 0 if result["ok"] else 1
 
@@ -1324,11 +1349,6 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
             venv_python_path=Path(sys.executable),
             log_dir=log_dir,
         )
-        print(result["message"])
-        return 0 if result["ok"] else 1
-
-    if action == "uninstall-retry":
-        result = installer.uninstall_retry()
         print(result["message"])
         return 0 if result["ok"] else 1
 
