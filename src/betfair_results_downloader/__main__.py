@@ -953,8 +953,8 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     no bets looks the same as a day that was never downloaded, so the list
     is where to look, not proof of a gap.
 
-    Exit codes: 0=report produced (gaps or not), 1=no canonical CSV to
-    audit, 2=bad configuration.
+    Exit codes: 0=report produced (gaps or not), 1=nothing to audit (no
+    canonical CSV, or no readable settled date in it), 2=bad configuration.
     """
     from .audit import compute_missing_settled_dates
     from .paths import ResultsDirNotConfigured, resolve_results_dir
@@ -974,8 +974,9 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     print(f"Canonical CSV : {canonical}")
     if result.get("message"):
         print(result["message"])
-        # No file is not a clean audit: nothing was checked.
-        return 1 if result.get("canonical_missing") else 0
+        # No file, or no readable settled date in it, is not a clean
+        # audit: nothing was checked.
+        return 1
 
     print(f"Audit window  : {result['window_start']} .. {result['window_end']}")
     print(f"Data range    : {result['earliest']} .. {result['latest']}")
@@ -1488,7 +1489,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     au = sub.add_parser(
         "audit",
-        help="Report missing settled-date gaps in the canonical CSV.",
+        help="List the UTC days in the canonical CSV on which no bet settled "
+        "(a day without bets shows the same as a day never downloaded).",
     )
     au.add_argument(
         "--window",

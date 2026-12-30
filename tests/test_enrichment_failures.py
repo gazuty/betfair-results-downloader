@@ -94,30 +94,71 @@ def test_a_clean_enrichment_reports_no_problem(tmp_path: Path) -> None:
     assert not list(tmp_path.glob("*.tmp"))
 
 
-@pytest.mark.parametrize(
-    "torn",
-    [
-        b"",  # truncated to nothing
-        b'marketId,mkt_name\n1.100,"Win',  # cut inside a quoted field
-        b"\xff\xfe\x00not text",
-        b"something,else\n1,2\n",  # readable, but not this cache
-    ],
-)
-def test_a_torn_cache_is_rebuilt_and_reported(tmp_path: Path, torn: bytes) -> None:
-    # It used to raise out of the step: every later run went without names
-    # until the file was deleted by hand, with only a log line to say so.
+TORN = [
+    b"",  # truncated to nothing
+    b'marketId,mkt_name\n1.100,"Win',  # cut inside a quoted field
+    b"\xff\xfe\x00not text",
+    b"something,else\n1,2\n",  # readable, but not this cache
+]
+SNAPSHOT_NAME = "market_catalogue_event_latest.csv"
+
+
+def _nothing(*, trading: object, market_ids: list[str]) -> list[SimpleNamespace]:
+    """Betfair no longer lists these markets: the usual answer once settled."""
+    return []
+
+
+@pytest.mark.parametrize("torn", TORN)
+def test_a_torn_cache_is_restored_from_its_snapshot(
+    tmp_path: Path, torn: bytes
+) -> None:
+    # A healthy run leaves the cache and an identical snapshot beside it.
+    _enrich(tmp_path, _both)
+    good = (tmp_path / CACHE_NAME).read_bytes()
     (tmp_path / CACHE_NAME).write_bytes(torn)
+
+    # Nothing can be fetched again, so the names must come from the snapshot.
+    df, result = _enrich(tmp_path, _nothing)
+
+    assert "restored 2 markets from its snapshot" in result.problem
+    assert (tmp_path / CACHE_NAME).read_bytes() == good
+    assert (tmp_path / (CACHE_NAME + ".damaged")).read_bytes() == torn
+    assert df["mkt_marketName"].tolist() == ["Win", "Win"]
+
+    # Reported once: the next run reads a good cache.
+    _df, again = _enrich(tmp_path, _nothing)
+    assert again.problem == ""
+    assert again.cache_hits == 2
+
+
+@pytest.mark.parametrize("torn", TORN)
+def test_a_torn_cache_with_no_snapshot_is_moved_aside_and_said_once(
+    tmp_path: Path, torn: bytes
+) -> None:
+    # It used to raise out of the step on every run until deleted by hand.
+    (tmp_path / CACHE_NAME).write_bytes(torn)
+
+    _df, result = _enrich(tmp_path, _nothing)
+
+    assert "its snapshot could not restore it" in result.problem
+    assert (tmp_path / (CACHE_NAME + ".damaged")).read_bytes() == torn
+    assert not (tmp_path / CACHE_NAME).exists()
+
+    # Even with nothing fetched, the damaged file is gone from the path the
+    # next run reads, so the warning does not repeat four times a day.
+    _df, again = _enrich(tmp_path, _nothing)
+    assert again.problem == ""
+
+
+def test_a_damaged_snapshot_is_not_trusted(tmp_path: Path) -> None:
+    (tmp_path / CACHE_NAME).write_bytes(b"")
+    (tmp_path / SNAPSHOT_NAME).write_bytes(b"\xff\xfe")
 
     _df, result = _enrich(tmp_path, _both)
 
-    assert "is being rebuilt" in result.problem
+    assert "its snapshot could not restore it" in result.problem
     cache = pd.read_csv(tmp_path / CACHE_NAME, dtype=str)
     assert sorted(cache["marketId"]) == ["1.100", "1.200"]
-
-    # The next run reads the rebuilt cache and has nothing to report.
-    _df, again = _enrich(tmp_path, _both)
-    assert again.problem == ""
-    assert again.cache_hits == 2
 
 
 def test_a_fetch_that_stops_early_is_a_problem_not_only_a_message(
@@ -125,9 +166,8 @@ def test_a_fetch_that_stops_early_is_a_problem_not_only_a_message(
 ) -> None:
     _df, result = _enrich(tmp_path, RuntimeError("catalogue down"))
 
-    assert "catalogue fetch stopped early (RuntimeError: catalogue down)" in (
-        result.problem
-    )
+    assert "fetch stopped early (RuntimeError: catalogue down)" in result.problem
+    assert "stored without names" in result.problem
 
 
 def test_a_failed_cache_write_keeps_the_old_cache(tmp_path: Path) -> None:
@@ -205,19 +245,19 @@ def test_a_clean_run_carries_no_enrichment_warning(tmp_path: Path) -> None:
 
 
 def test_an_enrichment_problem_is_on_the_run_message(tmp_path: Path) -> None:
-    problem = "catalogue fetch stopped early (RuntimeError: catalogue down)"
+    problem = "fetch stopped early (RuntimeError: catalogue down)"
     result = _run(tmp_path, lambda **_kw: (_orders(), _result(problem)))
 
     # Still a success: the bets are stored. But said where it is read.
     assert result.ok and result.status == "success"
-    assert "⚠️ Some of this run's rows were stored without catalogue names" in (
-        result.message
-    )
-    assert problem in result.message
+    assert f"⚠️ Catalogue names: {problem}." in result.message
 
 
 def test_an_enrichment_exception_is_on_the_run_message(tmp_path: Path) -> None:
     result = _run(tmp_path, RuntimeError("no such column"))
 
     assert result.ok and result.status == "success"
-    assert "catalogue step failed (RuntimeError: no such column)" in result.message
+    assert (
+        "⚠️ Catalogue names: step failed (RuntimeError: no such column), so "
+        "this run's rows were stored without names." in result.message
+    )

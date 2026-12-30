@@ -252,8 +252,8 @@ def _parse_grouped_row(row: Any) -> MarketCommission | None:
         # Not the same as a profit of 0: a stored $0.00 gross is trusted by
         # the feed over the sum of the market's bets.
         logger.warning(
-            "Market %s: grouped row carries no profit; skipped so the "
-            "market is read again.",
+            "Market %s: grouped row carries no profit; skipped, so the "
+            "market stays commission-unknown and is asked for again.",
             market_id,
         )
         return None

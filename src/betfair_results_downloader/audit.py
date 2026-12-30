@@ -39,7 +39,6 @@ def compute_missing_settled_dates(
             "today": (now_utc or datetime.now(timezone.utc)).date().isoformat(),
             "num_missing": 0,
             "missing_ranges": [],
-            "canonical_missing": True,
             "message": "Canonical CSV not found.",
         }
 

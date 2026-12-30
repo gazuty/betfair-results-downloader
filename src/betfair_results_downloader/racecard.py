@@ -383,12 +383,16 @@ def bet_market_keys_on_disk(results_dir: Path) -> set[str]:
     The :func:`decimal_key` of every market known to have been bet on, which
     is what :func:`prune_racecard` must never drop.
 
-    The commission store is the long record. When it is missing or empty
-    (a first install, or a file lost and not yet restored) the canonical is
-    read instead: pruning against an empty set would delete the stored
-    names of every bet-on race older than the keep window, and only a
-    backup brings those back. A canonical that is there but cannot be read
-    raises, so the caller leaves the racecard store as it is.
+    Both records are read, always: the commission store (the long one) and
+    the canonical. The store alone is not enough. When it is lost, the next
+    run's commission step rebuilds it from a fortnight of markets before the
+    racecard step runs, so it is neither missing nor empty, only short; a
+    prune against it would delete the stored name of every older bet-on
+    race, and only a backup brings those back.
+
+    A canonical that is there but cannot be read raises, so the caller
+    leaves the racecard store as it is. Neither file existing is a new
+    installation: nothing has been bet on.
     """
     from .commission import load_market_commission, resolve_commission_path
     from .downloader_core import resolve_enrichment_cache_dir
@@ -397,16 +401,15 @@ def bet_market_keys_on_disk(results_dir: Path) -> set[str]:
     cache_dir = resolve_enrichment_cache_dir(results_dir)
     store = load_market_commission(resolve_commission_path(cache_dir))
     keys = set(store["marketId"].map(decimal_key))
-    if keys:
-        return keys
 
     canonical = Path(results_dir) / CANONICAL_FILENAME
-    if not canonical.exists():
-        return set()
-    market_ids = pd.read_csv(
-        canonical, dtype=str, keep_default_na=False, usecols=["marketId"]
-    )["marketId"]
-    return set(market_ids.map(decimal_key))
+    if canonical.exists():
+        market_ids = pd.read_csv(
+            canonical, dtype=str, keep_default_na=False, usecols=["marketId"]
+        )["marketId"]
+        # unique() first: a million rows, a few tens of thousands of markets.
+        keys.update(decimal_key(m) for m in market_ids.unique())
+    return keys
 
 
 def update_racecard(

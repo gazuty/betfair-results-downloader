@@ -130,7 +130,6 @@ def test_ranges_beyond_the_limit_are_counted_not_dropped(tmp_path: Path) -> None
 def test_a_missing_canonical_says_so(tmp_path: Path) -> None:
     summary = compute_missing_settled_dates(tmp_path / "absent.csv", now_utc=NOW)
 
-    assert summary["canonical_missing"] is True
     assert summary["message"] == "Canonical CSV not found."
 
 
@@ -156,6 +155,16 @@ def test_audit_without_a_canonical_exits_1(tmp_path: Path, monkeypatch, capsys) 
     # reads as a clean audit.
     assert _audit(monkeypatch, tmp_path, ["audit"]) == 1
     assert "Canonical CSV not found." in capsys.readouterr().out
+
+
+def test_audit_of_a_canonical_with_no_readable_dates_exits_1(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    (tmp_path / "cleared_orders_cleaned.csv").write_text(
+        "betId,settledDate\n1,not a date\n", encoding="utf-8"
+    )
+    assert _audit(monkeypatch, tmp_path, ["audit"]) == 1
+    assert "No settledDate values found." in capsys.readouterr().out
 
 
 def test_audit_prints_a_backfill_command_that_can_be_run(

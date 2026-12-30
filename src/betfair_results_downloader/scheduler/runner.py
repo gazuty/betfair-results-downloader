@@ -685,14 +685,13 @@ def _run_pipeline_inner(
                 type(exc).__name__,
                 exc,
             )
-            enrich_problem = f"catalogue step failed ({brief_error(exc)})"
-        # Said on the run message, not only in the log: the rows are stored
-        # as they are now, and nothing fills the names in afterwards.
+            enrich_problem = (
+                f"step failed ({brief_error(exc)}), so this run's rows were "
+                f"stored without names"
+            )
+        # Said on the run message, not only in the log.
         enrich_warning = (
-            f"⚠️ Some of this run's rows were stored without catalogue "
-            f"names: {enrich_problem}."
-            if enrich_problem
-            else None
+            f"⚠️ Catalogue names: {enrich_problem}." if enrich_problem else None
         )
 
         from ..downloader_core import write_csv_outputs

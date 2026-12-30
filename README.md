@@ -480,8 +480,8 @@ the first row if the data begins inside it, and ends at yesterday.
 A day with no bets looks the same as a day that was never downloaded, so the
 list shows where to look; it is not proof of a gap.
 
-Exit codes: `0` = report produced, gaps or not · `1` = no canonical CSV to
-audit · `2` = bad configuration.
+Exit codes: `0` = report produced, gaps or not · `1` = nothing to audit (no
+canonical CSV, or no readable settled date in it) · `2` = bad configuration.
 
 ### `dm-report`
 

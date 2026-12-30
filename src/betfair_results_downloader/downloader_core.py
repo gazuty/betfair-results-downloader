@@ -105,24 +105,45 @@ def _write_csv_atomically(df: pd.DataFrame, path: Path) -> None:
         tmp_path.unlink(missing_ok=True)
 
 
-def _read_catalogue_cache(cache_path: Path) -> tuple[pd.DataFrame, str]:
-    """
-    ``(cache, problem)``. An unreadable cache is an empty one plus a
-    sentence saying so: the markets are fetched again and the cache is
-    rewritten whole, so the damage repairs itself and is reported once.
-    """
+def _read_catalogue_frame(path: Path) -> pd.DataFrame | None:
+    """The cache-shaped CSV at ``path``, or ``None`` when it is unusable."""
     try:
-        df_cache = pd.read_csv(cache_path, dtype=str)
-    except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as exc:
-        return pd.DataFrame(), (
-            f"catalogue cache could not be read ({type(exc).__name__}) "
-            f"and is being rebuilt"
+        df = pd.read_csv(path, dtype=str)
+    except UNREADABLE_FILE_ERRORS:
+        return None
+    return df if "marketId" in df.columns else None
+
+
+def _read_catalogue_cache(
+    cache_path: Path, snapshot_path: Path
+) -> tuple[pd.DataFrame, str]:
+    """
+    ``(cache, problem)``; ``problem`` is "" when the cache read normally.
+
+    A cache that cannot be read is moved aside as ``<name>.damaged``, never
+    overwritten, and never left in place to fail every later run. Its
+    contents come back from the snapshot written beside it on every run:
+    most of what the cache holds cannot be fetched again, because Betfair
+    stops listing a market in the catalogue soon after it settles.
+    """
+    df_cache = _read_catalogue_frame(cache_path)
+    if df_cache is not None:
+        return df_cache, ""
+
+    damaged = cache_path.with_name(cache_path.name + ".damaged")
+    cache_path.replace(damaged)
+    restored = _read_catalogue_frame(snapshot_path) if snapshot_path.exists() else None
+    if restored is not None:
+        _write_csv_atomically(restored, cache_path)
+        return restored, (
+            f"catalogue cache could not be read; restored {len(restored):,} "
+            f"markets from its snapshot (damaged file kept as {damaged.name})"
         )
-    if "marketId" not in df_cache.columns:
-        return pd.DataFrame(), (
-            "catalogue cache has no marketId column and is being rebuilt"
-        )
-    return df_cache, ""
+    return pd.DataFrame(), (
+        f"catalogue cache could not be read and its snapshot could not "
+        f"restore it; names of earlier markets are lost unless restored "
+        f"from a backup (damaged file kept as {damaged.name})"
+    )
 
 
 @dataclass
@@ -619,7 +640,7 @@ def enrich_with_market_catalogue(
 
     cache_problem = ""
     if use_cache and cache_path.exists():
-        df_cache, cache_problem = _read_catalogue_cache(cache_path)
+        df_cache, cache_problem = _read_catalogue_cache(cache_path, snapshot_path)
         if cache_problem:
             say(f"Enrichment: {cache_problem}.")
     else:
@@ -690,7 +711,10 @@ def enrich_with_market_catalogue(
 
     problems = [cache_problem] if cache_problem else []
     if fetch_error:
-        problems.append(f"catalogue fetch stopped early ({fetch_brief})")
+        problems.append(
+            f"fetch stopped early ({fetch_brief}), so some of this run's rows "
+            f"were stored without names"
+        )
     problem = "; ".join(problems)
 
     cache_rows = len(df_new_cache) if not df_new_cache.empty else 0

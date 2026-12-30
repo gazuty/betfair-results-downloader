@@ -266,28 +266,58 @@ def _write_canonical(results_dir, market_ids) -> None:
     ).to_csv(results_dir / "cleared_orders_cleaned.csv", index=False)
 
 
-def test_bet_markets_come_from_the_commission_store(tmp_path) -> None:
+def test_bet_markets_are_the_commission_store_and_the_canonical(tmp_path) -> None:
     from betfair_results_downloader.racecard import bet_market_keys_on_disk
 
     _write_commission_store(tmp_path, ["1.200000330", "1.5"])
-    _write_canonical(tmp_path, ["1.9"])  # not read while the store answers
+    _write_canonical(tmp_path, ["1.9", "1.9", "1.5"])
 
-    assert bet_market_keys_on_disk(tmp_path) == {decimal_key("1.20000033"), "1.5"}
+    assert bet_market_keys_on_disk(tmp_path) == {
+        decimal_key("1.20000033"),
+        "1.5",
+        "1.9",
+    }
 
 
-def test_a_missing_commission_store_falls_back_to_the_canonical(tmp_path) -> None:
-    """
-    With the store gone the prune was given an empty set, and deleted the
-    stored name of every bet-on race older than the keep window.
-    """
+def test_a_missing_or_empty_commission_store_leaves_the_canonical(tmp_path) -> None:
     from betfair_results_downloader.racecard import bet_market_keys_on_disk
 
     _write_canonical(tmp_path, ["1.1", "1.1", "1.7"])
     assert bet_market_keys_on_disk(tmp_path) == {"1.1", "1.7"}
 
-    # The same when the store is there but holds nothing yet.
     _write_commission_store(tmp_path, [])
     assert bet_market_keys_on_disk(tmp_path) == {"1.1", "1.7"}
+
+
+def test_a_short_rebuilt_commission_store_does_not_hide_older_bets(tmp_path) -> None:
+    """
+    The case that matters. After the store is lost, the run's commission
+    step rebuilds it from recent markets BEFORE the racecard step, so the
+    prune meets a store that is neither missing nor empty, only short.
+    Trusting it alone deleted the name of every older bet-on race.
+    """
+    from betfair_results_downloader.racecard import bet_market_keys_on_disk
+
+    _write_commission_store(tmp_path, ["1.900"])  # rebuilt: last fortnight only
+    _write_canonical(tmp_path, ["1.100", "1.900"])  # 1.100 was bet on months ago
+    old_start = "2026-01-01T00:00:00Z"
+    racecard = pd.DataFrame(
+        [
+            {
+                **dict.fromkeys(RACECARD_COLUMNS, ""),
+                "marketId": market_id,
+                "marketStartTime": old_start,
+            }
+            for market_id in ("1.100", "1.555")
+        ]
+    )
+
+    kept = prune_racecard(
+        racecard, bet_market_keys=bet_market_keys_on_disk(tmp_path), now=NOW
+    )
+
+    # The old bet-on race keeps its name; the old race never bet on goes.
+    assert kept["marketId"].tolist() == ["1.100"]
 
 
 def test_a_new_install_has_no_bet_markets(tmp_path) -> None:
@@ -302,26 +332,3 @@ def test_an_unreadable_canonical_raises_rather_than_prune_blind(tmp_path) -> Non
     (tmp_path / "cleared_orders_cleaned.csv").write_text("betId\n1\n")  # no marketId
     with pytest.raises(ValueError):
         bet_market_keys_on_disk(tmp_path)
-
-
-def test_old_bet_on_names_survive_a_lost_commission_store(tmp_path) -> None:
-    from betfair_results_downloader.racecard import bet_market_keys_on_disk
-
-    old_start = "2026-01-01T00:00:00Z"
-    df = pd.DataFrame(
-        [
-            {
-                **dict.fromkeys(RACECARD_COLUMNS, ""),
-                "marketId": m,
-                "marketStartTime": old_start,
-            }
-            for m in ("1.1", "1.2")
-        ]
-    )
-    _write_canonical(tmp_path, ["1.1"])
-
-    kept = prune_racecard(
-        df, bet_market_keys=bet_market_keys_on_disk(tmp_path), now=NOW
-    )
-
-    assert kept["marketId"].tolist() == ["1.1"]
