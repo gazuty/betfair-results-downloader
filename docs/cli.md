@@ -257,6 +257,8 @@ python -m betfair_results_downloader schedule uninstall-racecard
 python -m betfair_results_downloader schedule uninstall-retry
 ```
 
+Each job is removed by its own action. `schedule uninstall` removes the main scheduler job only and names any other job still installed. The three uninstall actions do not read `credentials.json`, so a job can be switched off even when the configuration is broken, and each exits 1 if launchd still has the job loaded afterwards.
+
 `schedule status` also reports whether the racecard job (`com.betfair.results.racecard`) is installed and loaded.
 
 **Optional install overrides:**

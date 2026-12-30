@@ -566,3 +566,41 @@ def test_run_announces_a_gate_that_is_not_a_boolean(
     assert exit_info.value.code == 2
     assert len(slack_posts) == 1
     assert "user.dry_run must be true or false" in slack_posts[0]
+
+
+def test_uncompressed_snapshots_with_a_backup_destination_is_warned(
+    tmp_path: Path,
+) -> None:
+    """The backup copies only compressed snapshots, so this backs up no orders."""
+    creds = _valid(tmp_path, user={"compress_snapshots": False})
+    creds["paths"]["backup_dirs"] = [str(tmp_path / "backup")]
+    result = validate_credentials(creds)
+    assert result.ok
+    assert any("no order snapshots" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("user", "backup_dirs"),
+    [
+        ({"compress_snapshots": False}, []),
+        ({"compress_snapshots": True}, ["/somewhere/backup"]),
+        ({}, ["/somewhere/backup"]),
+    ],
+)
+def test_no_backup_warning_without_both_halves(
+    tmp_path: Path, user: dict[str, Any], backup_dirs: list[str]
+) -> None:
+    creds = _valid(tmp_path, user=user)
+    creds["paths"]["backup_dirs"] = backup_dirs
+    result = validate_credentials(creds)
+    assert not any("no order snapshots" in w for w in result.warnings)
+
+
+def test_the_backup_warning_never_fails_validation_on_an_unresolvable_path(
+    tmp_path: Path,
+) -> None:
+    """Expanding "~name" for an unknown user raises; the warning must not."""
+    creds = _valid(tmp_path, user={"compress_snapshots": False})
+    creds["paths"]["backup_dirs"] = ["~no-such-user-here/backup"]
+    result = validate_credentials(creds)
+    assert any("no order snapshots" in w for w in result.warnings)

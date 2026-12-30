@@ -390,11 +390,42 @@ def validate_credentials(creds: dict[str, Any]) -> CredentialValidation:
                             f"number of copies, zero or more"
                         )
 
+    if _backs_up_no_orders(creds):
+        warnings.append(
+            "user.compress_snapshots is false, so backups will hold no order "
+            "snapshots: only compressed snapshots (.csv.gz) are copied to "
+            "paths.backup_dir / paths.backup_dirs. Set compress_snapshots to "
+            "true to have the orders backed up."
+        )
+
     sched_errors, sched_warnings = _validate_schedule_section(creds)
     errors.extend(sched_errors)
     warnings.extend(sched_warnings)
 
     return CredentialValidation(ok=(len(errors) == 0), errors=errors, warnings=warnings)
+
+
+def _backs_up_no_orders(creds: dict[str, Any]) -> bool:
+    """
+    Whether a backup destination is set while snapshots are uncompressed.
+
+    The backup copies compressed snapshots only (an uncompressed one is a
+    full copy of the canonical file rewritten every run), so this pairing
+    produces backups that report success and contain no dated orders.
+    """
+    user = creds.get("user")
+    if not (isinstance(user, dict) and user.get("compress_snapshots") is False):
+        return False
+    # Read from the raw settings: resolving the paths can raise (a "~name"
+    # for a user that does not exist), and a warning must never be the
+    # reason validation fails.
+    paths_cfg = creds.get("paths")
+    if not isinstance(paths_cfg, dict):
+        return False
+    listed = paths_cfg.get("backup_dirs")
+    candidates = [paths_cfg.get("backup_dir")]
+    candidates.extend(listed if isinstance(listed, list) else [])
+    return any(isinstance(item, str) and item.strip() for item in candidates)
 
 
 def load_credentials(path: Path | None = None) -> dict[str, Any]:
