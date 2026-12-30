@@ -15,7 +15,7 @@ from betfair_results_downloader.scheduler.runner import (
 SERVER = {"server": "x.database.windows.net"}
 CONFIGURED = {"user": {"enable_azure_sql": True}, "azure_sql": SERVER}
 CSV_ONLY = {"azure_sql": {}}
-# The README example copied as is: a server named, Azure left switched off.
+# The documented example copied as is: a server named, Azure left switched off.
 SWITCHED_OFF = {"user": {"enable_azure_sql": False}, "azure_sql": SERVER}
 
 
