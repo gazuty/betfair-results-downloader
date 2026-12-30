@@ -661,3 +661,20 @@ def test_update_leaves_the_file_untouched_when_the_fetch_fails(tmp_path: Path) -
         )
 
     assert cm.load_market_commission(path)["marketId"].tolist() == ["1.1"]
+
+
+def test_a_grouped_row_without_profit_is_skipped_not_stored_as_zero(caplog) -> None:
+    """
+    A stored $0.00 gross is trusted by the feed over the sum of the market's
+    bets, so a row that omits profit must leave the market to be read again.
+    """
+    for missing in ({}, {"profit": None}, {"profit": ""}):
+        row = {"marketId": "1.30", "commission": 0.0, "betCount": 2, **missing}
+        with caplog.at_level("WARNING"):
+            assert cm._parse_grouped_row(row) is None
+        assert "carries no profit" in caplog.text
+        caplog.clear()
+
+    # A real zero is still a result.
+    zero = cm._parse_grouped_row(_grouped("1.30", 0.0, 0.0))
+    assert zero is not None and zero.gross_profit == 0.0

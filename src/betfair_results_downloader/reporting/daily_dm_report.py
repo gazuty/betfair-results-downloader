@@ -14,7 +14,7 @@ from ..commission import (
     is_placeholder_commission,
     load_market_commission,
 )
-from ..csv_utils import decimal_key
+from ..csv_utils import UNREADABLE_FILE_ERRORS, decimal_key
 from ..market_status import (
     STATUS_FILENAME,
     is_pending_status,
@@ -144,6 +144,8 @@ class DailyDmReport:
     # reporting.breakout), and what was wrong with any that were skipped.
     breakouts: tuple[BreakoutReport, ...] = ()
     breakout_problems: tuple[str, ...] = ()
+    # Yearly archives the report needed and could not read.
+    unreadable_archives: tuple[str, ...] = ()
 
 
 # The pipeline runs four times a day, so anything older than half a day means
@@ -284,6 +286,7 @@ def _format_report(
     unreadable_profit_oldest: datetime | None = None,
     breakouts: tuple[BreakoutReport, ...] = (),
     breakout_problems: tuple[str, ...] = (),
+    unreadable_archives: tuple[str, ...] = (),
 ) -> str:
     # Title and timestamp share the first line so a Slack push notification,
     # which previews only the start of the message, says which report it is.
@@ -317,6 +320,15 @@ def _format_report(
         lines.append(
             f"⚠️ {unreadable_profit_rows:,} {noun} an unreadable profit "
             f"(counted as $0.00){where}"
+        )
+    if unreadable_archives:
+        # Their rows are simply absent from the figures below, which would
+        # otherwise read as complete.
+        lines.append("")
+        lines.append(
+            "⚠️ Could not read "
+            + ", ".join(unreadable_archives)
+            + " — Year to date and Pending may be understated"
         )
     lines += ["", _format_section_heading("Today", "since 12:00 AM")]
     lines += _format_breakdown_lines(day_to_date)
@@ -678,6 +690,7 @@ def build_daily_dm_report_from_dataframe(
     market_commission: pd.DataFrame | None = None,
     breakouts: tuple[BreakoutSpec, ...] = (),
     breakout_problems: tuple[str, ...] = (),
+    unreadable_archives: tuple[str, ...] = (),
 ) -> DailyDmReport:
     report_dt_local = _coerce_report_dt(report_dt)
     normalized = normalize_cleared_orders_schema(df_raw)
@@ -794,6 +807,7 @@ def build_daily_dm_report_from_dataframe(
         unreadable_profit_oldest=unreadable_profit_oldest,
         breakouts=breakout_reports,
         breakout_problems=breakout_problems,
+        unreadable_archives=unreadable_archives,
     )
 
     return DailyDmReport(
@@ -818,6 +832,7 @@ def build_daily_dm_report_from_dataframe(
         unreadable_profit_oldest=unreadable_profit_oldest,
         breakouts=breakout_reports,
         breakout_problems=breakout_problems,
+        unreadable_archives=unreadable_archives,
     )
 
 
@@ -919,6 +934,8 @@ def supplement_with_archived_legs(
     df_raw: pd.DataFrame,
     market_status: pd.DataFrame | None,
     results_dir: Path,
+    *,
+    skipped: list[str] | None = None,
 ) -> pd.DataFrame:
     """
     Add archived legs of every market that was ever seen pending.
@@ -930,7 +947,8 @@ def supplement_with_archived_legs(
     count only the legs still in the canonical instead of the whole market.
     Only markets with a ``firstPendingUtc`` are looked up, and only rows the
     canonical does not already hold are added. With no archives on disk
-    this is a directory glob and nothing more.
+    this is a directory glob and nothing more. An archive that cannot be
+    read is skipped and its name appended to ``skipped``.
     """
     if market_status is None or market_status.empty:
         return df_raw
@@ -950,7 +968,7 @@ def supplement_with_archived_legs(
     keys = set(interest.map(decimal_key))
     extras = [
         extra
-        for archived in _archived_rows_for_markets(results_dir, keys)
+        for archived in _archived_rows_for_markets(results_dir, keys, skipped=skipped)
         for extra in [_rows_not_already_held(df_raw, archived)]
         if len(extra)
     ]
@@ -963,6 +981,8 @@ def supplement_with_archived_year(
     df_raw: pd.DataFrame,
     results_dir: Path,
     year_start: datetime,
+    *,
+    skipped: list[str] | None = None,
 ) -> pd.DataFrame:
     """
     Add every archived row settled on or after ``year_start``.
@@ -995,7 +1015,7 @@ def supplement_with_archived_year(
             continue
         try:
             archived = pd.read_csv(path, dtype=str, keep_default_na=False)
-        except (OSError, ValueError) as exc:
+        except UNREADABLE_FILE_ERRORS as exc:
             logger.warning(
                 "Could not read archive %s for Year to date (%s: %s); its rows "
                 "are missing from that section.",
@@ -1003,6 +1023,8 @@ def supplement_with_archived_year(
                 type(exc).__name__,
                 exc,
             )
+            if skipped is not None:
+                skipped.append(path.name)
             continue
         if archived.empty or "settledDate" not in archived.columns:
             continue
@@ -1036,12 +1058,17 @@ def build_daily_dm_report_from_results_dir(
     df_raw = load_csv(str(chosen))
     market_status = load_market_status_for_report(chosen)
     market_commission = load_market_commission_for_report(chosen)
-    df_raw = supplement_with_archived_legs(df_raw, market_status, chosen.parent)
+    skipped_archives: list[str] = []
+    df_raw = supplement_with_archived_legs(
+        df_raw, market_status, chosen.parent, skipped=skipped_archives
+    )
     report_dt_local = _coerce_report_dt(report_dt)
     year_start = report_dt_local.replace(
         month=1, day=1, hour=0, minute=0, second=0, microsecond=0
     )
-    df_raw = supplement_with_archived_year(df_raw, chosen.parent, year_start)
+    df_raw = supplement_with_archived_year(
+        df_raw, chosen.parent, year_start, skipped=skipped_archives
+    )
     return build_daily_dm_report_from_dataframe(
         df_raw,
         report_dt=report_dt,
@@ -1050,4 +1077,5 @@ def build_daily_dm_report_from_results_dir(
         market_commission=market_commission,
         breakouts=breakouts,
         breakout_problems=breakout_problems,
+        unreadable_archives=tuple(sorted(set(skipped_archives))),
     )

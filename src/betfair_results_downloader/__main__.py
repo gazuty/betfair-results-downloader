@@ -719,18 +719,20 @@ def _cmd_racecard(_args: argparse.Namespace) -> int:
 
     creds, _schedule_cfg = _load_creds_and_schedule(validate=True)
 
-    from .commission import load_market_commission, resolve_commission_path
-    from .csv_utils import decimal_key
     from .downloader_core import resolve_enrichment_cache_dir
     from .paths import resolve_results_dir
-    from .racecard import update_racecard
+    from .racecard import bet_market_keys_on_disk, update_racecard
     from .scheduler.auth import build_api_client
 
-    cache_dir = resolve_enrichment_cache_dir(resolve_results_dir(creds))
+    results_dir = resolve_results_dir(creds)
+    cache_dir = resolve_enrichment_cache_dir(results_dir)
     try:
-        store = load_market_commission(resolve_commission_path(cache_dir))
+        bet_market_keys = bet_market_keys_on_disk(results_dir)
     except Exception as exc:
-        print(f"FAIL: commission store unreadable ({type(exc).__name__}: {exc})")
+        print(
+            f"FAIL: cannot tell which markets were bet on, so the racecard "
+            f"store is left as it is ({type(exc).__name__}: {exc})"
+        )
         return 1
     try:
         client = build_api_client(creds.get("betfair") or {})
@@ -741,7 +743,7 @@ def _cmd_racecard(_args: argparse.Namespace) -> int:
         result = update_racecard(
             client=client,
             cache_dir=cache_dir,
-            bet_market_keys=set(store["marketId"].map(decimal_key)),
+            bet_market_keys=bet_market_keys,
         )
     except Exception as exc:
         print(f"FAIL: racecard capture raised {type(exc).__name__}: {exc}")
@@ -946,10 +948,13 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     Report missing settled-date gaps in the canonical CSV.
 
     Scans ``cleared_orders_cleaned.csv`` in the resolved results directory
-    and prints any missing calendar days inside the audit window (bounded by
-    ``--window`` days back from today, default 90).
+    and prints the UTC calendar days inside the audit window (``--window``
+    days back from today, default 90) on which no bet settled. A day with
+    no bets looks the same as a day that was never downloaded, so the list
+    is where to look, not proof of a gap.
 
-    Exit codes: 0=report produced (gaps or not), 2=bad configuration.
+    Exit codes: 0=report produced (gaps or not), 1=no canonical CSV to
+    audit, 2=bad configuration.
     """
     from .audit import compute_missing_settled_dates
     from .paths import ResultsDirNotConfigured, resolve_results_dir
@@ -969,7 +974,8 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     print(f"Canonical CSV : {canonical}")
     if result.get("message"):
         print(result["message"])
-        return 0
+        # No file is not a clean audit: nothing was checked.
+        return 1 if result.get("canonical_missing") else 0
 
     print(f"Audit window  : {result['window_start']} .. {result['window_end']}")
     print(f"Data range    : {result['earliest']} .. {result['latest']}")
@@ -984,7 +990,15 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     print(f"Missing days  : {result['num_missing']}")
     for r in missing:
         print(f"  - {r['start']} .. {r['end']} ({r['days']} day(s))")
-    print("Use 'betfair-results backfill --from ... --to ...' to fill a gap.")
+    omitted = result.get("ranges_omitted") or 0
+    if omitted:
+        print(f"  ... and {omitted} more range(s) not listed")
+    first = missing[0]
+    print(
+        "A day with no bets also shows here. To download a range again, e.g. "
+        "the first:\n"
+        f"  betfair-results backfill --from {first['start']} --to {first['end']}"
+    )
     return 0
 
 

@@ -4,6 +4,7 @@ import contextlib
 import gzip
 import json
 import logging
+import os
 import re
 import shutil
 import time
@@ -24,11 +25,13 @@ from .betfair_net import chunked as _chunked
 from .betfair_net import retry_betfair_call
 from .config import EVENTTYPE_GREYHOUNDS, EVENTTYPE_HORSES
 from .csv_utils import (
+    UNREADABLE_FILE_ERRORS,
     betid_keys,
     clean_and_remove_duplicates,
     decimal_key,
     update_csv_with_new_data,
 )
+from .error_text import brief_error
 from .scheduler.date_windows import chunk_date_range
 
 logger = logging.getLogger(__name__)
@@ -82,6 +85,44 @@ class EnrichResult:
     cache_hits: int = 0
     cache_misses: int = 0
     batch_size: int = 0
+    # Why this run's rows may lack catalogue names; "" when nothing went
+    # wrong. The caller carries it on the run message.
+    problem: str = ""
+
+
+def _write_csv_atomically(df: pd.DataFrame, path: Path) -> None:
+    """
+    Write ``df`` to ``path`` so a reader sees the old file or the new one,
+    never part of one. A cache written in place and cut short (sleep, a full
+    disk) cannot be read on the next run, and until it is deleted by hand
+    every run goes without the names it holds.
+    """
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        df.to_csv(tmp_path, index=False)
+        tmp_path.replace(path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _read_catalogue_cache(cache_path: Path) -> tuple[pd.DataFrame, str]:
+    """
+    ``(cache, problem)``. An unreadable cache is an empty one plus a
+    sentence saying so: the markets are fetched again and the cache is
+    rewritten whole, so the damage repairs itself and is reported once.
+    """
+    try:
+        df_cache = pd.read_csv(cache_path, dtype=str)
+    except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as exc:
+        return pd.DataFrame(), (
+            f"catalogue cache could not be read ({type(exc).__name__}) "
+            f"and is being rebuilt"
+        )
+    if "marketId" not in df_cache.columns:
+        return pd.DataFrame(), (
+            "catalogue cache has no marketId column and is being rebuilt"
+        )
+    return df_cache, ""
 
 
 @dataclass
@@ -576,8 +617,11 @@ def enrich_with_market_catalogue(
     df_work = df_co.copy()
     df_work["marketId"] = df_work["marketId"].astype(str)
 
+    cache_problem = ""
     if use_cache and cache_path.exists():
-        df_cache = pd.read_csv(cache_path, dtype=str)
+        df_cache, cache_problem = _read_catalogue_cache(cache_path)
+        if cache_problem:
+            say(f"Enrichment: {cache_problem}.")
     else:
         df_cache = pd.DataFrame()
 
@@ -599,6 +643,7 @@ def enrich_with_market_catalogue(
     fetched_rows: list[dict[str, Any]] = []
     returned_total = 0
     fetch_error: str | None = None
+    fetch_brief = ""
 
     total_batches = (
         (len(missing_market_ids) + batch_size - 1) // batch_size
@@ -621,6 +666,7 @@ def enrich_with_market_catalogue(
         # Salvage what was fetched: cache it, merge it, and report the failure
         # instead of losing the whole run to a transient catalogue error.
         fetch_error = f"{type(exc).__name__}: {exc}"
+        fetch_brief = brief_error(exc)
         say(
             f"Enrichment fetch aborted after {len(fetched_rows):,} rows "
             f"({returned_total:,} catalogues): {fetch_error}"
@@ -635,12 +681,17 @@ def enrich_with_market_catalogue(
             else df_fetched
         )
         df_new_cache = df_new_cache.drop_duplicates(subset=["marketId"], keep="last")
-        df_new_cache.to_csv(cache_path, index=False)
-        df_new_cache.to_csv(snapshot_path, index=False)
+        _write_csv_atomically(df_new_cache, cache_path)
+        _write_csv_atomically(df_new_cache, snapshot_path)
     else:
         df_new_cache = df_cache
         if not df_cache.empty:
-            df_cache.to_csv(snapshot_path, index=False)
+            _write_csv_atomically(df_cache, snapshot_path)
+
+    problems = [cache_problem] if cache_problem else []
+    if fetch_error:
+        problems.append(f"catalogue fetch stopped early ({fetch_brief})")
+    problem = "; ".join(problems)
 
     cache_rows = len(df_new_cache) if not df_new_cache.empty else 0
 
@@ -674,6 +725,7 @@ def enrich_with_market_catalogue(
             cache_hits=cache_hits,
             cache_misses=cache_misses,
             batch_size=batch_size,
+            problem=problem,
         )
 
     no_rows_msg = "No enrichment rows available (cache empty and fetch returned none)."
@@ -692,6 +744,7 @@ def enrich_with_market_catalogue(
         cache_hits=cache_hits,
         cache_misses=cache_misses,
         batch_size=batch_size,
+        problem=problem,
     )
 
 
@@ -1010,7 +1063,10 @@ def _window_may_touch_archives(df_window: pd.DataFrame, archive_months: int) -> 
 
 
 def _archived_rows_for_markets(
-    results_csv_dir: Path, market_keys: set[str]
+    results_csv_dir: Path,
+    market_keys: set[str],
+    *,
+    skipped: list[str] | None = None,
 ) -> list[pd.DataFrame]:
     """
     Rows from the yearly archives whose market the window touched.
@@ -1020,7 +1076,9 @@ def _archived_rows_for_markets(
     hold rows settled over a year ago, and a scheduled run's markets
     settled today -- the only run that could be understated by a skipped
     archive is a manual backfill of ancient dates, and the warning names
-    the file to re-run afterwards.
+    the file to re-run afterwards. The name of each archive skipped is
+    appended to ``skipped`` when the caller passes a list, so a caller
+    with somewhere to say it can.
     """
     hits: list[pd.DataFrame] = []
     try:
@@ -1033,14 +1091,16 @@ def _archived_rows_for_markets(
             # deduplicated by full-row identity, and a projection would
             # make two different bets look identical.
             df = pd.read_csv(path, dtype=str, keep_default_na=False)
-        except (OSError, ValueError) as exc:
+        except UNREADABLE_FILE_ERRORS as exc:
             logger.warning(
-                "Could not read archive %s for Azure aggregation: %s -- "
-                "skipping it; re-run the backfill after fixing the file if "
-                "this window touched pre-archive markets.",
+                "Could not read archive %s (%s: %s) -- skipping it; restore "
+                "the file from a backup, then re-run whatever needed it.",
                 path.name,
+                type(exc).__name__,
                 exc,
             )
+            if skipped is not None:
+                skipped.append(path.name)
             continue
         if df.empty or "marketId" not in df.columns:
             continue

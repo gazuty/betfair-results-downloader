@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 import pandas as pd
 import pytest
 
+from betfair_results_downloader.csv_utils import decimal_key
 from betfair_results_downloader.racecard import (
     MAX_RESULTS,
     RACECARD_COLUMNS,
@@ -244,3 +245,83 @@ def test_importing_the_feed_does_not_need_fcntl() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=False
     )
     assert done.returncode == 0, done.stderr
+
+
+# --- which markets were bet on ---------------------------------------------
+
+
+def _write_commission_store(results_dir, market_ids) -> None:
+    from betfair_results_downloader import commission as cm
+
+    frame = cm.empty_commission_frame()
+    frame["marketId"] = list(market_ids)
+    cache = results_dir / ".cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    cm.save_market_commission(frame.fillna(""), cm.resolve_commission_path(cache))
+
+
+def _write_canonical(results_dir, market_ids) -> None:
+    pd.DataFrame(
+        {"betId": range(len(market_ids)), "marketId": list(market_ids)}
+    ).to_csv(results_dir / "cleared_orders_cleaned.csv", index=False)
+
+
+def test_bet_markets_come_from_the_commission_store(tmp_path) -> None:
+    from betfair_results_downloader.racecard import bet_market_keys_on_disk
+
+    _write_commission_store(tmp_path, ["1.200000330", "1.5"])
+    _write_canonical(tmp_path, ["1.9"])  # not read while the store answers
+
+    assert bet_market_keys_on_disk(tmp_path) == {decimal_key("1.20000033"), "1.5"}
+
+
+def test_a_missing_commission_store_falls_back_to_the_canonical(tmp_path) -> None:
+    """
+    With the store gone the prune was given an empty set, and deleted the
+    stored name of every bet-on race older than the keep window.
+    """
+    from betfair_results_downloader.racecard import bet_market_keys_on_disk
+
+    _write_canonical(tmp_path, ["1.1", "1.1", "1.7"])
+    assert bet_market_keys_on_disk(tmp_path) == {"1.1", "1.7"}
+
+    # The same when the store is there but holds nothing yet.
+    _write_commission_store(tmp_path, [])
+    assert bet_market_keys_on_disk(tmp_path) == {"1.1", "1.7"}
+
+
+def test_a_new_install_has_no_bet_markets(tmp_path) -> None:
+    from betfair_results_downloader.racecard import bet_market_keys_on_disk
+
+    assert bet_market_keys_on_disk(tmp_path) == set()
+
+
+def test_an_unreadable_canonical_raises_rather_than_prune_blind(tmp_path) -> None:
+    from betfair_results_downloader.racecard import bet_market_keys_on_disk
+
+    (tmp_path / "cleared_orders_cleaned.csv").write_text("betId\n1\n")  # no marketId
+    with pytest.raises(ValueError):
+        bet_market_keys_on_disk(tmp_path)
+
+
+def test_old_bet_on_names_survive_a_lost_commission_store(tmp_path) -> None:
+    from betfair_results_downloader.racecard import bet_market_keys_on_disk
+
+    old_start = "2026-01-01T00:00:00Z"
+    df = pd.DataFrame(
+        [
+            {
+                **dict.fromkeys(RACECARD_COLUMNS, ""),
+                "marketId": m,
+                "marketStartTime": old_start,
+            }
+            for m in ("1.1", "1.2")
+        ]
+    )
+    _write_canonical(tmp_path, ["1.1"])
+
+    kept = prune_racecard(
+        df, bet_market_keys=bet_market_keys_on_disk(tmp_path), now=NOW
+    )
+
+    assert kept["marketId"].tolist() == ["1.1"]
