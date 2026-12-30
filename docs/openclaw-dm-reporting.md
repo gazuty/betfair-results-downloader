@@ -175,10 +175,10 @@ as real. Over a single day the ratio is also distorted by markets whose legs
 straddle midnight (gross is per leg, commission lands with the latest leg).
 Over a longer period it is still not the rate Betfair charged: gross is net
 of losing markets, while commission is charged only on winning ones, so a
-sport whose losses nearly cancel its wins shows a very high percentage. On
-2026-11-01, Year to date for Soccer read 1860.1%: $3,894.41 commission at
-the market rate of about 5.4% on $72,139.94 of winning markets, against
-$209.36 gross once the losing markets were netted off.
+sport whose losses nearly cancel its wins shows a very high percentage. As an
+invented example: a sport with $20,000.00 of winning markets charged at 5%
+pays $1,000.00 commission; if its losing markets leave only $100.00 gross,
+the period reads 1000.0%.
 
 A window the step missed (Betfair unreachable at 06:00, say) heals itself:
 on every run the step also reads, by explicit id, every canonical market

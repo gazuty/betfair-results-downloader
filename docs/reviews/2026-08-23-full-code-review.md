@@ -186,8 +186,8 @@ the smaller, honest change.
   Task Scheduler honor exact minutes). Emit one cron line per distinct
   minute instead.
 - **B8. Personal paths hardcoded.**
-  `paths.py:27` — `C:/Users/Mark/OneDrive` as the first Windows candidate;
-  `scripts/render_dm_report.sh` — absolute `/Users/markmcfarlane/...` defaults
+  `paths.py:27` — a `C:/Users/<name>/OneDrive` folder as the first Windows
+  candidate; `scripts/render_dm_report.sh` — absolute `/Users/<name>/...` defaults
   including a `.claude/worktrees/...` path. Replace with `Path.home()`-based
   and repo-relative defaults.
 
