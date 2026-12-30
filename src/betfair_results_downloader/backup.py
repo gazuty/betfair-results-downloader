@@ -809,7 +809,7 @@ def _backup_compressed_outputs_inner(
     same reason the manifest's checksums are taken from the local source
     as each file is copied, and carried forward for files left alone.
 
-    Single writer per backup directory, by contract (see the README's
+    Single writer per backup directory, by contract (see docs/scheduling.md's
     concurrency note): since the working set moved to local disk there is
     no shared canonical for two machines to converge on, so this module
     does not attempt cross-machine freshness ranking -- neither mtime
