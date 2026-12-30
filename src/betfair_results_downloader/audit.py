@@ -100,22 +100,12 @@ def compute_missing_settled_dates(
     window_end = today_utc
 
     present_in_window = sorted(d for d in seen_dates if window_start <= d <= today_utc)
-    if not present_in_window:
-        return {
-            "window_start": window_start.isoformat(),
-            "window_end": window_end.isoformat(),
-            "audit_start": None,
-            "audit_end": None,
-            "earliest": earliest.isoformat(),
-            "latest": latest.isoformat(),
-            "today": today_utc.isoformat(),
-            "hours_stale": _staleness()[0],
-            "days_stale": _staleness()[1],
-            "num_missing": 0,
-            "missing_ranges": [],
-        }
 
-    audit_start = present_in_window[0]
+    # The audit starts where the data could first have been: the start of
+    # the window, or the first row when the data begins inside it. Starting
+    # at the first day that HAS data inside the window made a gap at the
+    # start of the window invisible, and an empty window read as "no gaps".
+    audit_start = max(window_start, earliest)
     # Deliberately not present_in_window[-1]: clamping to the last day that
     # HAS data makes a stopped pipeline structurally invisible, because the
     # days between the final row and today are never examined.
@@ -157,7 +147,9 @@ def compute_missing_settled_dates(
             }
         )
 
-    if max_ranges >= 0:
+    ranges_omitted = 0
+    if 0 <= max_ranges < len(missing_ranges):
+        ranges_omitted = len(missing_ranges) - max_ranges
         missing_ranges = missing_ranges[:max_ranges]
 
     return {
@@ -165,6 +157,7 @@ def compute_missing_settled_dates(
         "window_end": window_end.isoformat(),
         "audit_start": audit_start.isoformat(),
         "audit_end": audit_end.isoformat(),
+        "ranges_omitted": ranges_omitted,
         "earliest": earliest.isoformat(),
         "latest": latest.isoformat(),
         "today": today_utc.isoformat(),

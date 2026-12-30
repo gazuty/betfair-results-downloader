@@ -231,7 +231,8 @@ def _parse_grouped_row(row: Any) -> MarketCommission | None:
     """
     Turn one grouped-by-market response row into a record.
 
-    Returns ``None`` for a row without a usable marketId. An unparseable
+    Returns ``None`` for a row without a usable marketId, and for one that
+    omits ``profit`` (skipped with a warning; see below). An unparseable
     amount raises: a silently zeroed market would read as commission-free,
     wrong in a way nobody would notice. A row that omits ``commission``
     altogether is taken as 0.0 only when the market lost (Betfair charges
@@ -246,8 +247,18 @@ def _parse_grouped_row(row: Any) -> MarketCommission | None:
     market_id = str(row.get("marketId") or "").strip()
     if not market_id:
         return None
+    raw_profit = row.get("profit")
+    if raw_profit is None or raw_profit == "":
+        # Not the same as a profit of 0: a stored $0.00 gross is trusted by
+        # the feed over the sum of the market's bets.
+        logger.warning(
+            "Market %s: grouped row carries no profit; skipped, so the "
+            "market stays commission-unknown and is asked for again.",
+            market_id,
+        )
+        return None
     try:
-        gross = float(row.get("profit", 0.0) or 0.0)
+        gross = float(raw_profit)
         bet_count = int(row.get("betCount", 0) or 0)
         raw_commission = row.get("commission")
         if raw_commission is None or raw_commission == "":

@@ -414,20 +414,13 @@ def _refresh_racecard(
     until then a market that settles unseen is named from the fallback.
     """
     try:
-        from ..commission import (
-            load_market_commission,
-            resolve_commission_path,
-        )
-        from ..csv_utils import decimal_key
         from ..downloader_core import resolve_enrichment_cache_dir
-        from ..racecard import update_racecard
+        from ..racecard import bet_market_keys_on_disk, update_racecard
 
-        cache_dir = resolve_enrichment_cache_dir(results_dir)
-        store = load_market_commission(resolve_commission_path(cache_dir))
         rc = update_racecard(
             client=client,
-            cache_dir=cache_dir,
-            bet_market_keys=set(store["marketId"].map(decimal_key)),
+            cache_dir=resolve_enrichment_cache_dir(results_dir),
+            bet_market_keys=bet_market_keys_on_disk(results_dir),
             status_cb=status_cb,
         )
         logger.info("Racecard result: %s", rc.message)
@@ -672,6 +665,7 @@ def _run_pipeline_inner(
         )
 
         logger.info("Enriching with market catalogue...")
+        enrich_problem = ""
         try:
             df_co, enr = enrich_with_market_catalogue(
                 df_co=df_co,
@@ -683,14 +677,22 @@ def _run_pipeline_inner(
                 status_cb=_say,
             )
             logger.info("Enrich result: %s", enr.message)
+            enrich_problem = enr.problem
         except Exception as exc:
-            # Enrichment is supplementary: keep the downloaded rows and let
-            # a future run backfill names from the cache.
+            # Enrichment is supplementary: keep the downloaded rows.
             logger.warning(
                 "Enrichment failed (%s: %s); continuing with unenriched rows.",
                 type(exc).__name__,
                 exc,
             )
+            enrich_problem = (
+                f"step failed ({brief_error(exc)}), so this run's rows were "
+                f"stored without names"
+            )
+        # Said on the run message, not only in the log.
+        enrich_warning = (
+            f"⚠️ Catalogue names: {enrich_problem}." if enrich_problem else None
+        )
 
         from ..downloader_core import write_csv_outputs
 
@@ -738,6 +740,7 @@ def _run_pipeline_inner(
             w
             for w in (
                 backup_warning,
+                enrich_warning,
                 status_warning,
                 commission_warning,
                 racecard_warning,

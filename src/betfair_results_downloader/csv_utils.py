@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import zlib
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -10,6 +11,15 @@ from typing import Any
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+
+# What reading a damaged CSV or .csv.gz can raise. OSError covers a missing
+# or unreadable file and a bad gzip header; ValueError covers pandas' parser
+# and decoding errors. A gzip file cut short raises EOFError and a damaged
+# deflate stream zlib.error, and neither is a subclass of the other two: a
+# handler that names only OSError and ValueError lets a truncated archive
+# through as a traceback.
+UNREADABLE_FILE_ERRORS = (OSError, ValueError, EOFError, zlib.error)
 
 
 def decimal_key(value: Any) -> str:
@@ -132,9 +142,13 @@ def clean_and_remove_duplicates(
                     out[key] = parse(out[col])
                     sort_keys.append(key)
             if sort_keys:
-                out = out.sort_values(sort_keys, kind="mergesort").drop(
-                    columns=sort_keys
-                )
+                # na_position="first": a row whose date or market id cannot
+                # be read sorts before every readable row, so keep="last"
+                # never prefers the damaged copy of a bet to a good one.
+                # (The default put it last, where it won.)
+                out = out.sort_values(
+                    sort_keys, kind="mergesort", na_position="first"
+                ).drop(columns=sort_keys)
 
             # Dedupe only rows that have a usable key. pandas treats NaN as
             # equal to NaN in drop_duplicates, so including the unparseable

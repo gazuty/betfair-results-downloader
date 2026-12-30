@@ -472,8 +472,16 @@ python -m betfair_results_downloader audit [--window DAYS]
 ```
 
 Scans `cleared_orders_cleaned.csv` in the resolved results directory over the
-last `--window` days (default 90 — Betfair's maximum backfill) and prints any
-missing calendar-day ranges with ready-to-run backfill suggestions.
+last `--window` days (default 90 — Betfair's maximum backfill) and prints the
+UTC calendar days on which no bet settled, with a ready-to-run `backfill`
+command for the first range. The scan starts at the start of the window, or at
+the first row if the data begins inside it, and ends at yesterday.
+
+A day with no bets looks the same as a day that was never downloaded, so the
+list shows where to look; it is not proof of a gap.
+
+Exit codes: `0` = report produced, gaps or not · `1` = nothing to audit (no
+canonical CSV, or no readable settled date in it) · `2` = bad configuration.
 
 ### `dm-report`
 
