@@ -1702,7 +1702,7 @@ def test_run_step_limits_each_destination_and_the_command_does_not(
 
     def _record(results_csv_dir, backup_dirs, **kwargs):
         limits.append(kwargs.get("target_time_limit"))
-        return None
+        return
 
     monkeypatch.setattr(backup_mod, "run_backup", _record)
     _write_creds(

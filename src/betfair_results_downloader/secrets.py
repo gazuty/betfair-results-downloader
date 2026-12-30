@@ -152,9 +152,11 @@ def _validate_schedule_section(
         errors.append(
             f"schedule.primary_time must be HH:MM, got: {schedule_cfg.primary_time!r}"
         )
-    for t in schedule_cfg.retry_times:
-        if not _HH_MM_RE.match(str(t)):
-            errors.append(f"schedule.retry_times entry must be HH:MM, got: {t!r}")
+    errors.extend(
+        f"schedule.retry_times entry must be HH:MM, got: {t!r}"
+        for t in schedule_cfg.retry_times
+        if not _HH_MM_RE.match(str(t))
+    )
 
     # --- numeric bounds ---
     if schedule_cfg.max_backfill_days > 365:

@@ -16,9 +16,9 @@ re-download window, then capped by ``max_backfill_days``.
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
-from typing import Any, Optional, Tuple
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
@@ -30,10 +30,10 @@ from .time_semantics import get_scheduler_now
 
 logger = logging.getLogger(__name__)
 
-WindowResult = Tuple[datetime, datetime, str]
+WindowResult = tuple[datetime, datetime, str]
 
 
-def _max_settled_datetime_from_csv(results_dir: Path) -> Optional[datetime]:
+def _max_settled_datetime_from_csv(results_dir: Path) -> datetime | None:
     csv_path = results_dir / "cleared_orders_cleaned.csv"
     if not csv_path.exists():
         return None
@@ -55,7 +55,7 @@ def _max_settled_datetime_from_csv(results_dir: Path) -> Optional[datetime]:
         return None
 
 
-def _max_settled_date_from_csv(results_dir: Path) -> Optional[date]:
+def _max_settled_date_from_csv(results_dir: Path) -> date | None:
     latest = _max_settled_datetime_from_csv(results_dir)
     return latest.date() if latest is not None else None
 
@@ -70,8 +70,8 @@ def compute_backfill_window(
 
     azure_state = read_schedule_state(creds)
     if azure_state is not None:
-        checkpoint: Optional[datetime] = None
-        checkpoint_source: Optional[str] = None
+        checkpoint: datetime | None = None
+        checkpoint_source: str | None = None
 
         if azure_state.last_confirmed_settled_at_utc is not None:
             checkpoint = azure_state.last_confirmed_settled_at_utc.astimezone(
@@ -87,6 +87,7 @@ def compute_backfill_window(
             checkpoint_source = "LastCoveredDateUtc (legacy bootstrap)"
         elif azure_state.last_covered_date_local is not None:
             tz_name = azure_state.last_covered_timezone or schedule_cfg.timezone
+            legacy_tz: tzinfo
             try:
                 legacy_tz = ZoneInfo(tz_name)
             except ZoneInfoNotFoundError:

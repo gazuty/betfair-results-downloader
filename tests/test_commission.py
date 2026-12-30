@@ -8,6 +8,7 @@ latest leg; a partially settled market reports 0.0 until it closes.
 
 from __future__ import annotations
 
+import itertools
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -139,7 +140,7 @@ def test_fetch_raises_on_an_unparseable_amount() -> None:
     """A skipped or zeroed market would be silently wrong; raising is loud."""
     client = _FakeClient([_grouped("1.1", "lots", 0.1)])
 
-    with pytest.raises(ValueError, match="1.1"):
+    with pytest.raises(ValueError, match=r"1\.1"):
         cm.fetch_grouped_markets(client, NOW - timedelta(days=1), NOW)
 
 
@@ -199,7 +200,7 @@ def test_window_fetch_uses_the_same_chunks_as_the_bet_download() -> None:
     assert ranges[0]["from"] == "2026-07-01T00:00:00Z"
     assert ranges[-1]["to"] == "2026-09-01T00:00:00Z"
     # Contiguous: each chunk's exclusive end is the next chunk's start.
-    assert all(a["to"] == b["from"] for a, b in zip(ranges, ranges[1:]))
+    assert all(a["to"] == b["from"] for a, b in itertools.pairwise(ranges))
     assert len(seen) == 3
 
 
@@ -394,7 +395,7 @@ def test_load_missing_file_is_empty_and_unreadable_raises(tmp_path: Path) -> Non
     assert cm.load_market_commission(tmp_path / "none.csv").empty
     bad = tmp_path / "bad.csv"
     bad.write_bytes(b"\xff\xfe\x00garbage")
-    with pytest.raises(Exception):
+    with pytest.raises(UnicodeDecodeError):
         cm.load_market_commission(bad)
 
 

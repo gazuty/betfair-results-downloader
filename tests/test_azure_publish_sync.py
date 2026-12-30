@@ -13,8 +13,8 @@ def _make_df(rows: list[tuple[object, object, object, object]]) -> pd.DataFrame:
 def test_build_sync_plan_empty_db_all_inserts() -> None:
     df_new = _make_df(
         [
-            ("user1", Decimal("101"), Decimal("1.23"), ""),
-            ("user1", Decimal("102"), Decimal("2.34"), ""),
+            ("user1", Decimal(101), Decimal("1.23"), ""),
+            ("user1", Decimal(102), Decimal("2.34"), ""),
         ]
     )
     df_existing = pd.DataFrame(columns=["UserID", "MarketID", "Profit", "Notes"])
@@ -33,8 +33,8 @@ def test_build_sync_plan_empty_db_all_inserts() -> None:
 def test_build_sync_plan_identical_db_no_changes() -> None:
     df_new = _make_df(
         [
-            ("user1", Decimal("201"), Decimal("1.0"), ""),
-            ("user1", Decimal("202"), Decimal("2.0"), ""),
+            ("user1", Decimal(201), Decimal("1.0"), ""),
+            ("user1", Decimal(202), Decimal("2.0"), ""),
         ]
     )
     df_existing = _make_df(

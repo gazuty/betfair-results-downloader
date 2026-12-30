@@ -92,7 +92,7 @@ def test_source_files_are_never_modified(tmp_path) -> None:
     backup_compressed_outputs(src, tmp_path / "backup", retention=1)
     after = sorted(f.name for f in src.iterdir())
     assert after == sorted([*before, MIRROR_DIRNAME])
-    assert [f.name for f in (src / MIRROR_DIRNAME).iterdir()][0].endswith(".json")
+    assert next(f.name for f in (src / MIRROR_DIRNAME).iterdir()).endswith(".json")
 
 
 def test_uncreatable_backup_dir_warns_but_never_raises(tmp_path) -> None:
@@ -222,11 +222,12 @@ def test_non_string_backup_dir_resolves_to_none() -> None:
 
 
 def test_non_string_results_dir_fails_loudly() -> None:
+    import pytest
+
     from betfair_results_downloader.paths import (
         ResultsDirNotConfigured,
         resolve_results_dir,
     )
-    import pytest
 
     with pytest.raises(ResultsDirNotConfigured, match="must be a string"):
         resolve_results_dir({"paths": {"results_csv_dir": True}})

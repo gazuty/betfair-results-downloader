@@ -153,10 +153,11 @@ def _parse_entry(entry: Any) -> BreakoutSpec:
         raise ValueError("it has no name")
 
     event_type_id = entry.get("event_type_id")
-    if event_type_id is not None:
-        # bool is an int in Python; true is not an event type.
-        if isinstance(event_type_id, bool) or not isinstance(event_type_id, int):
-            raise ValueError("event_type_id is not a whole number")
+    # bool is an int in Python; true is not an event type.
+    if event_type_id is not None and (
+        isinstance(event_type_id, bool) or not isinstance(event_type_id, int)
+    ):
+        raise ValueError("event_type_id is not a whole number")
 
     text: dict[str, str | None] = {}
     for key in _TEXT_CRITERIA:
@@ -259,6 +260,7 @@ def _market_table(
         table["own_gross"],
         table["sport"],
         table["unknown"],
+        strict=True,
     ):
         estimate = (
             None

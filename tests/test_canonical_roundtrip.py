@@ -13,10 +13,9 @@ from __future__ import annotations
 
 import pandas as pd
 import pytest
+from conftest import CANONICAL_COLUMNS, make_cleared_orders
 
 from betfair_results_downloader.downloader_core import write_csv_outputs
-
-from conftest import CANONICAL_COLUMNS, make_cleared_orders
 
 
 def _canonical(results_dir):
@@ -127,14 +126,18 @@ def test_market_ids_are_not_truncated_by_the_round_trip(results_dir) -> None:
     any trailing zero, which breaks string joins against the catalogue cache.
     """
     df = make_cleared_orders(500)
-    expected = dict(zip(df["betId"].astype(str), df["marketId"].astype(str)))
+    expected = dict(
+        zip(df["betId"].astype(str), df["marketId"].astype(str), strict=True)
+    )
 
     _write(df, results_dir)
     # A second run re-reads and rewrites every existing row.
     _write(make_cleared_orders(50, first_bet_id=900, seed=3), results_dir)
 
     written = pd.read_csv(_canonical(results_dir), dtype=str, keep_default_na=False)
-    got = dict(zip(written["betId"].astype(str), written["marketId"].astype(str)))
+    got = dict(
+        zip(written["betId"].astype(str), written["marketId"].astype(str), strict=True)
+    )
 
     # Guard the xfail: a row missing for any other reason (archival, a merge
     # bug) would also make the check below fail, and strict=True would then

@@ -28,11 +28,12 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Optional
+from typing import Any
 
 import pandas as pd
 from betfairlightweight import filters
@@ -177,7 +178,7 @@ def _iso(value: Any) -> str:
     return str(value)
 
 
-def catalogue_to_row(cat: Any, captured_utc: str) -> Optional[dict[str, str]]:
+def catalogue_to_row(cat: Any, captured_utc: str) -> dict[str, str] | None:
     """
     One racecard row from a betfairlightweight ``MarketCatalogue``.
 
@@ -220,7 +221,7 @@ def _call_catalogue(client: Any, start: datetime, end: datetime) -> list[Any]:
 def fetch_racecard(
     client: Any,
     *,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
     horizon_hours: int = DEFAULT_HORIZON_HOURS,
     lookback_hours: int = DEFAULT_LOOKBACK_HOURS,
     slice_hours: int = DEFAULT_SLICE_HOURS,
@@ -272,7 +273,7 @@ def prune_racecard(
     df: pd.DataFrame,
     *,
     bet_market_keys: set[str],
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
     keep_unbet_hours: int = DEFAULT_KEEP_UNBET_HOURS,
 ) -> pd.DataFrame:
     """
@@ -354,7 +355,7 @@ def _remember_venues(cache_dir: Path, racecard: pd.DataFrame, seen_utc: str) -> 
 
 
 def seed_venue_tracks(
-    cache_dir: Path, names: Iterable[Any], *, now: Optional[datetime] = None
+    cache_dir: Path, names: Iterable[Any], *, now: datetime | None = None
 ) -> tuple[int, int]:
     """
     Teach the venue store the pairings in website-style market names.
@@ -382,8 +383,8 @@ def update_racecard(
     client: Any,
     cache_dir: Path,
     bet_market_keys: set[str],
-    now: Optional[datetime] = None,
-    status_cb: Optional[Callable[[str], None]] = None,
+    now: datetime | None = None,
+    status_cb: Callable[[str], None] | None = None,
 ) -> RacecardResult:
     """
     Capture the forward racecard, merge it into the store, prune, save.

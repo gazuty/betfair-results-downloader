@@ -13,7 +13,6 @@ from __future__ import annotations
 import shutil
 from collections import namedtuple
 
-
 from betfair_results_downloader.scheduler import runner
 from betfair_results_downloader.scheduler.runner import check_disk_space
 
@@ -129,7 +128,7 @@ def test_missing_results_dir_does_not_bypass_the_floor(monkeypatch, tmp_path) ->
 
     monkeypatch.setattr(runner.shutil, "disk_usage", usage)
 
-    ok, warning = check_disk_space(tmp_path / "does" / "not" / "exist")
+    ok, _warning = check_disk_space(tmp_path / "does" / "not" / "exist")
 
     assert ok is False, "the hard floor must apply even before the dir exists"
     assert seen and seen[0] == str(tmp_path), "probed the nearest existing ancestor"

@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import logging
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -34,18 +35,18 @@ logger = logging.getLogger(__name__)
 class RunResult:
     ok: bool
     status: str = ""
-    from_date: Optional[date] = None
-    to_date: Optional[date] = None
+    from_date: date | None = None
+    to_date: date | None = None
     rows_downloaded: int = 0
     rows_in_canonical: int = 0
     azure_published: bool = False
     message: str = ""
     errors: list[str] = field(default_factory=list)
-    from_dt_utc: Optional[datetime] = None
-    to_dt_utc: Optional[datetime] = None
-    last_confirmed_settled_at_utc: Optional[datetime] = None
-    download_started_utc: Optional[datetime] = None
-    download_finished_utc: Optional[datetime] = None
+    from_dt_utc: datetime | None = None
+    to_dt_utc: datetime | None = None
+    last_confirmed_settled_at_utc: datetime | None = None
+    download_started_utc: datetime | None = None
+    download_finished_utc: datetime | None = None
     # True when the attempt did not deliver: it failed, or it succeeded
     # without a fresh status check, commission read or results feed. The
     # hourly retry job runs the pipeline again while the latest attempts
@@ -81,7 +82,7 @@ def check_disk_space(
     *,
     hard_floor: int = DISK_HARD_FLOOR_BYTES,
     soft_floor: int = DISK_SOFT_FLOOR_BYTES,
-) -> tuple[bool, Optional[str]]:
+) -> tuple[bool, str | None]:
     """
     Return (ok_to_run, warning).
 
@@ -127,8 +128,8 @@ def azure_state_configured(creds: dict[str, Any]) -> bool:
 
 
 def apply_azure_state_outcome(
-    result: "RunResult", creds: dict[str, Any], state_written: bool
-) -> "RunResult":
+    result: RunResult, creds: dict[str, Any], state_written: bool
+) -> RunResult:
     """
     Downgrade ``result`` when a configured Azure checkpoint failed to write.
 
@@ -167,7 +168,7 @@ def _resolve_results_dir(creds: dict[str, Any]) -> Path:
     return resolve_results_dir(creds)
 
 
-def _preflight_disk(creds: dict[str, Any]) -> tuple[bool, Optional[str]]:
+def _preflight_disk(creds: dict[str, Any]) -> tuple[bool, str | None]:
     """
     Resolve the results directory and run the disk preflight against it.
 
@@ -190,7 +191,7 @@ def _resolve_log_dir(creds: dict[str, Any], schedule_cfg: ScheduleConfig) -> Pat
     return repo_root / "outputs"
 
 
-def _extract_max_settled_at_utc(df: pd.DataFrame) -> Optional[datetime]:
+def _extract_max_settled_at_utc(df: pd.DataFrame) -> datetime | None:
     if df is None or df.empty or "settledDate" not in df.columns:
         return None
     ts = pd.to_datetime(
@@ -218,10 +219,10 @@ def _log_step_failure(warning: str, exc: BaseException) -> None:
 def _refresh_market_status(
     client: Any,
     results_dir: Path,
-    df_window: Optional[pd.DataFrame],
-    df_canonical: Optional[pd.DataFrame],
-    status_cb: Optional[Any] = None,
-) -> Optional[str]:
+    df_window: pd.DataFrame | None,
+    df_canonical: pd.DataFrame | None,
+    status_cb: Any | None = None,
+) -> str | None:
     """
     Record settlement status for this run's markets (see market_status).
 
@@ -238,8 +239,8 @@ def _refresh_market_status(
     re-checks, the report counts this window's markets as final.
     """
     try:
-        from ..downloader_core import resolve_enrichment_cache_dir  # noqa: PLC0415
-        from ..market_status import (  # noqa: PLC0415
+        from ..downloader_core import resolve_enrichment_cache_dir
+        from ..market_status import (
             load_canonical_market_dates,
             update_market_status,
         )
@@ -272,12 +273,12 @@ def _refresh_market_status(
 def _refresh_market_commission(
     client: Any,
     results_dir: Path,
-    from_dt_utc: Optional[datetime],
-    to_dt_utc: Optional[datetime],
+    from_dt_utc: datetime | None,
+    to_dt_utc: datetime | None,
     chunk_days: int,
-    df_canonical: Optional[pd.DataFrame],
-    status_cb: Optional[Any] = None,
-) -> Optional[str]:
+    df_canonical: pd.DataFrame | None,
+    status_cb: Any | None = None,
+) -> str | None:
     """
     Record what Betfair charged on this run's markets (see commission).
 
@@ -295,9 +296,9 @@ def _refresh_market_commission(
     run re-reads them, the report shows those markets as commission unknown.
     """
     try:
-        from ..commission import update_market_commission  # noqa: PLC0415
-        from ..downloader_core import resolve_enrichment_cache_dir  # noqa: PLC0415
-        from ..market_status import (  # noqa: PLC0415
+        from ..commission import update_market_commission
+        from ..downloader_core import resolve_enrichment_cache_dir
+        from ..market_status import (
             load_canonical_market_dates,
             load_market_status,
             resolve_status_path,
@@ -348,7 +349,7 @@ _BACKUP_TARGET_TIME_LIMIT_SECONDS = 120.0
 
 def _back_up(
     creds: dict[str, Any], results_dir: Path, say: Callable[[str], None]
-) -> Optional[str]:
+) -> str | None:
     """
     Copy the order snapshots, yearly archives and a bundle of the stores
     to every configured backup directory; None when there is none, or all
@@ -361,8 +362,8 @@ def _back_up(
     left behind with a warning, because the publish and the run's own
     report still come after this step.
     """
-    from ..backup import run_backup  # noqa: PLC0415
-    from ..paths import (  # noqa: PLC0415
+    from ..backup import run_backup
+    from ..paths import (
         resolve_backup_dirs,
         resolve_backup_extra_files,
         resolve_backup_retention,
@@ -395,8 +396,8 @@ def _back_up(
 def _refresh_racecard(
     client: Any,
     results_dir: Path,
-    status_cb: Optional[Any] = None,
-) -> Optional[str]:
+    status_cb: Any | None = None,
+) -> str | None:
     """
     Capture the forward racecard so this run's upcoming racing markets keep
     their full website names (see racecard).
@@ -406,13 +407,13 @@ def _refresh_racecard(
     until then a market that settles unseen is named from the fallback.
     """
     try:
-        from ..commission import (  # noqa: PLC0415
+        from ..commission import (
             load_market_commission,
             resolve_commission_path,
         )
-        from ..csv_utils import decimal_key  # noqa: PLC0415
-        from ..downloader_core import resolve_enrichment_cache_dir  # noqa: PLC0415
-        from ..racecard import update_racecard  # noqa: PLC0415
+        from ..csv_utils import decimal_key
+        from ..downloader_core import resolve_enrichment_cache_dir
+        from ..racecard import update_racecard
 
         cache_dir = resolve_enrichment_cache_dir(results_dir)
         store = load_market_commission(resolve_commission_path(cache_dir))
@@ -440,7 +441,7 @@ def _refresh_racecard(
 
 def _publish_market_results(
     results_dir: Path,
-    status_cb: Optional[Any] = None,
+    status_cb: Any | None = None,
     *,
     status_failed: bool = False,
 ) -> tuple[list[str], bool]:
@@ -469,7 +470,7 @@ def _publish_market_results(
         logger.warning(warning)
         return [warning], False
     try:
-        from ..market_results import (  # noqa: PLC0415
+        from ..market_results import (
             build_market_results_from_disk,
             write_market_results,
         )
@@ -494,8 +495,8 @@ def _publish_market_results(
 
 
 def _data_steps_incomplete(
-    status_warning: Optional[str],
-    commission_warning: Optional[str],
+    status_warning: str | None,
+    commission_warning: str | None,
     feed_rebuilt: bool,
 ) -> bool:
     """
@@ -594,7 +595,7 @@ def _run_pipeline_inner(
                 retry_wanted=True,
             )
 
-        from ..downloader_core import fetch_cleared_orders_df_range  # noqa: PLC0415
+        from ..downloader_core import fetch_cleared_orders_df_range
 
         logger.info(
             "Downloading cleared orders %s → %s (chunk_days=%d)...",
@@ -661,7 +662,7 @@ def _run_pipeline_inner(
         from ..downloader_core import (
             enrich_with_market_catalogue,
             resolve_enrichment_cache_dir,
-        )  # noqa: PLC0415
+        )
 
         logger.info("Enriching with market catalogue...")
         try:
@@ -684,7 +685,7 @@ def _run_pipeline_inner(
                 exc,
             )
 
-        from ..downloader_core import write_csv_outputs  # noqa: PLC0415
+        from ..downloader_core import write_csv_outputs
 
         logger.info("Writing CSV outputs to %s...", results_dir)
         user = creds.get("user", {}) or {}
@@ -744,11 +745,11 @@ def _run_pipeline_inner(
         if _azure_publish_allowed(creds, schedule_cfg):
             logger.info("Azure publish gates open, publishing...")
             try:
-                from ..downloader_core import (  # noqa: PLC0415
+                from ..azure_publish import publish_to_azure_sql
+                from ..downloader_core import (
                     prepare_azure_dataset,
                     select_azure_rows_from_canonical,
                 )
-                from ..azure_publish import publish_to_azure_sql  # noqa: PLC0415
 
                 # Split settlements: aggregate each touched market from the
                 # canonical, not just this window's rows -- see
@@ -857,8 +858,8 @@ def run_scheduled(
     creds: dict[str, Any],
     schedule_cfg: ScheduleConfig,
     *,
-    claim: Optional[Callable[[], bool]] = None,
-    attempt_id: Optional[str] = None,
+    claim: Callable[[], bool] | None = None,
+    attempt_id: str | None = None,
 ) -> RunResult:
     """
     One scheduled attempt: preflight, gap detection, the pipeline, then the
@@ -890,7 +891,7 @@ def run_scheduled(
       longer due, or could not be counted, and a ``superseded`` result is
       returned without running the pipeline.
     """
-    from .retry import KIND_RETRY, KIND_SCHEDULED  # noqa: PLC0415
+    from .retry import KIND_RETRY, KIND_SCHEDULED
 
     is_retry = claim is not None
     kind = KIND_RETRY if is_retry else KIND_SCHEDULED
@@ -930,7 +931,10 @@ def run_scheduled(
             # operational record alongside every other scheduled failure.
             return record_refusal(
                 RunResult(
-                    ok=False, status="failed", message=disk_warning, retry_wanted=True
+                    ok=False,
+                    status="failed",
+                    message=disk_warning or "",
+                    retry_wanted=True,
                 )
             )
 
@@ -1026,7 +1030,7 @@ def run_scheduled(
         )
         return result
 
-    def stood_down() -> Optional[RunResult]:
+    def stood_down() -> RunResult | None:
         """A ``superseded`` result when this is a retry that may not proceed."""
         if claim is None or claim():
             return None
@@ -1098,7 +1102,7 @@ def run_backfill(
             status="failed",
             from_date=from_date,
             to_date=to_date,
-            message=disk_warning,
+            message=disk_warning or "",
         )
         append_run_history(
             str(log_dir),

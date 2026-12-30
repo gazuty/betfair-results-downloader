@@ -11,19 +11,46 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "gazuty" }]
+keywords = ["betfair", "betting-exchange", "cleared-orders", "csv", "launchd"]
 classifiers = [
     "Private :: Do Not Upload",
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
-    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
 requires-python = ">=3.10"
+# Only what the code imports. numpy, python-dateutil and the rest arrive as
+# dependencies of these; requirements.lock.txt pins the whole set.
 dependencies = [
     "betfairlightweight",
     "pandas>=2.0",
-    "numpy",
     "pyodbc",
-    "python-dateutil",
+    "requests",
 ]
+
+[project.optional-dependencies]
+# Everything `make check` and CI need. ruff and mypy are pinned exactly: a
+# new release of either can add findings, and that should arrive as its own
+# reviewed change, not as a red build on an unrelated one.
+dev = [
+    "mypy==2.5.0",
+    "pandas-stubs",
+    "pip-audit",
+    "pytest>=8",
+    "pytest-cov",
+    "ruff==0.17.8",
+]
+
+[project.urls]
+Repository = "https://github.com/gazuty/betfair-results-downloader"
+Changelog = "https://github.com/gazuty/betfair-results-downloader/blob/main/CHANGELOG.md"
+Issues = "https://github.com/gazuty/betfair-results-downloader/issues"
 
 [project.scripts]
 betfair-results = "betfair_results_downloader.__main__:main"
@@ -36,21 +63,74 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.ruff]
-exclude = ["notebooks/**"]
+target-version = "py310"
+extend-exclude = ["notebooks"]
+line-length = 88
 
 [tool.ruff.lint]
-# Pin the rule set explicitly so lint results don't change when CI picks up
-# a newer ruff (0.16 expanded the defaults and broke previously-green runs).
-# These are the pre-0.16 defaults; broadening the set is tracked in the
-# 2026-08-23 review (Phase 5).
-select = ["E4", "E7", "E9", "F"]
+# The rule set is named explicitly so results do not change when CI picks up
+# a newer ruff with different defaults. Add a family deliberately, never by
+# upgrading ruff.
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import order
+    "UP",           # idioms the minimum Python (3.10) makes obsolete
+    "B",            # bugbear: likely bugs
+    "S",            # bandit: security
+    "DTZ",          # naive datetimes (every timestamp here must carry a zone)
+    "C4", "PIE", "SIM", "RET", "PERF", "FURB", "ISC",
+    "PT",           # pytest style
+    "PLE", "PLW",   # pylint errors and warnings
+    "LOG", "G",     # logging calls
+    "RUF",
+]
+ignore = [
+    "E501",    # line length is the formatter's job; long strings are left whole
+    "PT018",   # `assert a and b` reads well where both halves belong together
+    "PERF203", # retry loops need their try/except inside the loop
+]
+# The report and its docs use an en dash in ranges ("11:30–21:30") on purpose.
+allowed-confusables = ["–"]
 
 [tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",  # assert is how pytest tests assert
+    "S105", "S106", "S108",  # invented passwords and /tmp paths in fixtures
+    "S311",    # shuffling test data is not cryptography
+    "S603",    # tests start this interpreter with a script they wrote
+    "DTZ001",  # naive datetimes are passed on purpose, to test how they are read
+    "PT011",   # the message is asserted separately where it matters
+    "SIM117",  # nested `with` keeps "inside the lock, expect a refusal" readable
+    "ISC004",  # one long expected message, split across lines inside a list
+]
+# launchctl and plutil are run by name with fixed arguments; nothing in the
+# argument lists comes from outside this program or its configuration.
+"src/betfair_results_downloader/scheduler/installers/launchd.py" = ["S603", "S607"]
 "scripts/*.py" = ["E402"]
-"scripts/**" = ["E402"]
 
 [tool.pytest.ini_options]
 # Without this the suite fails from a clean checkout with collection errors
 # unless the package happens to be installed editable.
 pythonpath = ["src", "tests"]
 testpaths = ["tests"]
+# A deprecation in pandas or the standard library fails the suite on the day
+# it appears, not on the day the deprecated call is removed.
+filterwarnings = [
+    "error",
+    # pandas 2 only (what Python 3.10 installs): it announces a fillna change
+    # that pandas 3 has already made, and the code is written for pandas 3.
+    "ignore:Downcasting object dtype arrays:FutureWarning",
+]
+
+[tool.mypy]
+files = ["src"]
+python_version = "3.10"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+# Neither ships type information.
+module = ["betfairlightweight", "betfairlightweight.*", "pyodbc"]
+ignore_missing_imports = true

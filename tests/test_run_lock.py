@@ -68,9 +68,8 @@ def test_a_second_command_is_refused_at_once_and_told_who_holds_it(tmp_path) -> 
 
 
 def test_the_lock_is_free_again_after_the_block_raises(tmp_path) -> None:
-    with pytest.raises(ValueError):
-        with pipeline_lock(tmp_path, command="run"):
-            raise ValueError("pipeline failed")
+    with pytest.raises(ValueError), pipeline_lock(tmp_path, command="run"):
+        raise ValueError("pipeline failed")
     with pipeline_lock(tmp_path, command="backfill"):
         pass
 
@@ -86,11 +85,13 @@ def test_a_waiting_command_starts_when_the_holder_finishes(tmp_path, caplog) -> 
             holder.__exit__(None, None, None)
 
     ran = False
-    with caplog.at_level("WARNING"):
-        with pipeline_lock(
+    with (
+        caplog.at_level("WARNING"),
+        pipeline_lock(
             tmp_path, command="run", wait_seconds=600, sleep=release_on_second_look
-        ):
-            ran = True
+        ),
+    ):
+        ran = True
     assert ran and waits == [run_lock.POLL_SECONDS] * 2
     # Announced once, not on every look.
     assert caplog.text.count("waiting up to 600s") == 1
@@ -130,6 +131,7 @@ def test_a_killed_holder_leaves_no_stale_lock(tmp_path) -> None:
         [sys.executable, "-c", script, str(tmp_path)],
         env={"PYTHONPATH": str(src)},
         timeout=60,
+        check=False,
     )
     assert done.returncode == 1
     assert "run" in (tmp_path / LOCK_FILENAME).read_text(), "the note outlives it"
@@ -184,9 +186,8 @@ def test_on_windows_a_second_command_is_refused_and_told_who_holds_it(
 def test_on_windows_the_lock_is_released_when_the_block_raises(
     tmp_path, windows
 ) -> None:
-    with pytest.raises(ValueError):
-        with pipeline_lock(tmp_path, command="run"):
-            raise ValueError("pipeline failed")
+    with pytest.raises(ValueError), pipeline_lock(tmp_path, command="run"):
+        raise ValueError("pipeline failed")
     assert windows.held == {}
 
 
@@ -196,9 +197,8 @@ def test_without_any_locking_the_command_runs_unlocked_and_says_so(
     monkeypatch.setattr(run_lock, "fcntl", None)
     monkeypatch.setattr(run_lock, "msvcrt", None)
     ran = False
-    with caplog.at_level("WARNING"):
-        with pipeline_lock(tmp_path, command="run"):
-            ran = True
+    with caplog.at_level("WARNING"), pipeline_lock(tmp_path, command="run"):
+        ran = True
     assert ran and "runs without the pipeline lock" in caplog.text
 
 
@@ -210,9 +210,8 @@ def test_a_filesystem_that_refuses_flock_does_not_stop_the_run(
 
     monkeypatch.setattr(run_lock.fcntl, "flock", refuse)
     ran = False
-    with caplog.at_level("WARNING"):
-        with pipeline_lock(tmp_path, command="run"):
-            ran = True
+    with caplog.at_level("WARNING"), pipeline_lock(tmp_path, command="run"):
+        ran = True
     assert ran and "runs without the pipeline lock" in caplog.text
 
 

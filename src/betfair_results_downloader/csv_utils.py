@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import logging
+from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -29,7 +31,8 @@ def decimal_key(value: Any) -> str:
     if d.is_nan():
         return raw
     d = d.normalize()
-    if d.as_tuple().exponent > 0:
+    exponent = d.as_tuple().exponent
+    if isinstance(exponent, int) and exponent > 0:
         # normalize() turns 100 into 1E+2; never return scientific
         # notation for anything.
         d = d.quantize(Decimal(1))
@@ -56,7 +59,7 @@ def betid_keys(df: pd.DataFrame) -> set[float]:
 def clean_and_remove_duplicates(
     df: pd.DataFrame,
     *,
-    status_cb: Optional[Callable[[str], None]] = None,
+    status_cb: Callable[[str], None] | None = None,
 ) -> pd.DataFrame:
     """
     Minimal, robust dedupe for cleared orders-like data.
@@ -76,10 +79,8 @@ def clean_and_remove_duplicates(
         """Log and emit warning via status callback."""
         logger.warning(msg)
         if status_cb:
-            try:
+            with contextlib.suppress(Exception):
                 status_cb(msg)
-            except Exception:
-                pass
 
     if df is None or df.empty:
         return df.copy() if df is not None else pd.DataFrame()
@@ -148,11 +149,10 @@ def clean_and_remove_duplicates(
             else:
                 out = keyed.reset_index(drop=True)
             return out.drop(columns=[bet_key]).reset_index(drop=True)
-        else:
-            # All betIds are NaN - must fall back
-            warn(
-                f"DEDUPE WARNING: All {total_rows:,} betId values invalid — falling back to full-row dedupe"
-            )
+        # All betIds are NaN - must fall back
+        warn(
+            f"DEDUPE WARNING: All {total_rows:,} betId values invalid — falling back to full-row dedupe"
+        )
 
     else:
         # betId column missing entirely
@@ -169,7 +169,7 @@ def update_csv_with_new_data(
     existing_csv_path: str | Path,
     new_data_df: pd.DataFrame,
     *,
-    status_cb: Optional[Callable[[str], None]] = None,
+    status_cb: Callable[[str], None] | None = None,
 ) -> tuple[Path, pd.DataFrame]:
     """
     Idempotently update a canonical CSV with new data:
@@ -195,7 +195,7 @@ def update_csv_with_new_data(
 
     incoming = clean_and_remove_duplicates(new_data_df, status_cb=status_cb)
 
-    existing_keys: Optional[set[float]] = None
+    existing_keys: set[float] | None = None
     if path.exists():
         # dtype=str is load-bearing, not a style choice. With inferred types
         # pandas reads marketId ("1.251500100") as float64 and writes it back

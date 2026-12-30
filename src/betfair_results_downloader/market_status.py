@@ -35,10 +35,12 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -127,7 +129,7 @@ def _fmt_utc(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime(_ISO_Z)
 
 
-def _now_utc(now: Optional[datetime]) -> datetime:
+def _now_utc(now: datetime | None) -> datetime:
     if now is None:
         return datetime.now(timezone.utc)
     if now.tzinfo is None:
@@ -160,7 +162,7 @@ class MarketStatusResult:
     closed: int
     pending: int
     message: str
-    path: Optional[Path] = None
+    path: Path | None = None
 
 
 # -----------------------------
@@ -212,7 +214,7 @@ def save_market_status(df: pd.DataFrame, path: Path) -> None:
 CANONICAL_FILENAME = "cleared_orders_cleaned.csv"
 
 
-def load_canonical_market_dates(results_dir: Path) -> Optional[pd.DataFrame]:
+def load_canonical_market_dates(results_dir: Path) -> pd.DataFrame | None:
     """
     ``marketId`` and ``settledDate`` of the canonical on disk -- all the
     recent-unknown seed needs -- for runs that have no in-memory canonical
@@ -277,7 +279,7 @@ def fetch_market_statuses(
         if idx:
             sleep(sleep_seconds)
         books = retry_betfair_call(
-            lambda batch=batch: client.betting.list_market_book(market_ids=batch),
+            partial(client.betting.list_market_book, market_ids=batch),
             max_attempts=max_retries,
         )
         by_key: dict[str, Any] = {}
@@ -313,9 +315,9 @@ def _clean_id(raw: Any) -> str:
 def select_markets_to_check(
     window_market_ids: Iterable[Any],
     df_status: pd.DataFrame,
-    df_canonical: Optional[pd.DataFrame],
+    df_canonical: pd.DataFrame | None,
     *,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
     recent_days: int = DEFAULT_RECENT_DAYS,
     max_recent_unknown: int = DEFAULT_MAX_RECENT_UNKNOWN,
     absent_recheck_hours: int = DEFAULT_ABSENT_RECHECK_HOURS,
@@ -447,7 +449,7 @@ def merge_statuses(
     df_status: pd.DataFrame,
     observed: Mapping[str, BookStatus],
     *,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
 ) -> pd.DataFrame:
     """
     Fold fresh observations into the status frame.
@@ -477,7 +479,7 @@ def merge_statuses(
         if not mid:
             continue
         key = decimal_key(mid)
-        row = rows.get(key) or {c: "" for c in STATUS_COLUMNS}
+        row = rows.get(key) or dict.fromkeys(STATUS_COLUMNS, "")
         if len(mid) > len(row["marketId"]):
             # A damaged spelling in the file is upgraded the moment the full
             # one is observed; the file's id is what later runs send, and
@@ -504,7 +506,7 @@ def merge_statuses(
 def prune_closed(
     df_status: pd.DataFrame,
     *,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
     keep_days: int = DEFAULT_KEEP_CLOSED_DAYS,
 ) -> pd.DataFrame:
     """Drop CLOSED rows whose close was observed more than ``keep_days`` ago."""
@@ -517,7 +519,7 @@ def prune_closed(
     return df_status.loc[~stale].reset_index(drop=True)
 
 
-def _oldest_pending_days(df_status: pd.DataFrame, now: datetime) -> Optional[int]:
+def _oldest_pending_days(df_status: pd.DataFrame, now: datetime) -> int | None:
     pending = df_status[df_status["status"].map(is_pending_status)]
     if pending.empty:
         return None
@@ -536,10 +538,10 @@ def update_market_status(
     *,
     client: Any,
     cache_dir: Path,
-    df_window: Optional[pd.DataFrame],
-    df_canonical: Optional[pd.DataFrame],
-    now: Optional[datetime] = None,
-    status_cb: Optional[Callable[[str], None]] = None,
+    df_window: pd.DataFrame | None,
+    df_canonical: pd.DataFrame | None,
+    now: datetime | None = None,
+    status_cb: Callable[[str], None] | None = None,
     batch_size: int = DEFAULT_BATCH_SIZE,
     sleep_seconds: float = 0.2,
     recent_days: int = DEFAULT_RECENT_DAYS,

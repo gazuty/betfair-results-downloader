@@ -15,7 +15,8 @@ never see a rate-limit response however its message is matched.
 from __future__ import annotations
 
 import time
-from typing import Any, Callable, Iterable, TypeVar
+from collections.abc import Callable, Iterable
+from typing import Any, TypeVar
 
 import requests
 from betfairlightweight.exceptions import APIError, StatusCodeError

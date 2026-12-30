@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
 
 import pandas as pd
-
 
 CANONICAL_HINTS = [
     "cleared_orders_cleaned",
@@ -12,7 +10,7 @@ CANONICAL_HINTS = [
 ]
 
 
-def discover_csv_files(results_dir: str) -> List[Path]:
+def discover_csv_files(results_dir: str) -> list[Path]:
     """
     Discover candidate cleared orders CSV files in a folder.
     """

@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-
 # Betfair event type IDs. Downloads fetch all settled orders regardless of
 # sport; Azure publishing is fixed to these two IDs (see
 # downloader_core.DEFAULT_AZURE_EVENT_TYPE_IDS).

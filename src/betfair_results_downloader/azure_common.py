@@ -71,7 +71,9 @@ def explain_connect_error(exc: BaseException) -> str:
     failure, or one in a process where the driver never blamed OpenSSL, is
     returned unchanged.
     """
-    global _openssl_load_failed
+    # One process-wide flag: the driver names OpenSSL only on the first failed
+    # connection, and later callers need to know it did.
+    global _openssl_load_failed  # noqa: PLW0603
     text = str(exc)
     if _OPENSSL_LOAD_FAILURE in text:
         _openssl_load_failed = True

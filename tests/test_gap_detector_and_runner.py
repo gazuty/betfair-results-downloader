@@ -445,6 +445,7 @@ class TestRunPipelineOutcomes:
         self, tmp_path: Path
     ) -> None:
         from unittest.mock import MagicMock
+
         from betfair_results_downloader.scheduler.runner import _run_pipeline
 
         creds = self._creds(tmp_path)
@@ -470,6 +471,7 @@ class TestRunPipelineOutcomes:
 
     def test_empty_download_leaves_checkpoint_unset(self, tmp_path: Path) -> None:
         from unittest.mock import MagicMock
+
         from betfair_results_downloader.downloader_core import DownloadResult
         from betfair_results_downloader.scheduler.runner import _run_pipeline
 
@@ -499,7 +501,9 @@ class TestRunPipelineOutcomes:
 
     def _run_with_failed_publish(self, tmp_path: Path, message: str):
         """Run the pipeline to a publish that fails with ``message``."""
+        from decimal import Decimal
         from unittest.mock import MagicMock
+
         from betfair_results_downloader.azure_publish import AzurePublishResult
         from betfair_results_downloader.downloader_core import (
             AzurePrepResult,
@@ -508,7 +512,6 @@ class TestRunPipelineOutcomes:
             EnrichResult,
         )
         from betfair_results_downloader.scheduler.runner import _run_pipeline
-        from decimal import Decimal
 
         creds = self._creds(tmp_path, azure_gates_open=True)
         cfg = _default_schedule_cfg(allow_azure_publish=True)
@@ -632,6 +635,7 @@ class TestRunPipelineOutcomes:
 
     def test_enrichment_failure_is_non_fatal(self, tmp_path: Path) -> None:
         from unittest.mock import MagicMock
+
         from betfair_results_downloader.downloader_core import (
             CsvWriteResult,
             DownloadResult,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from datetime import date, datetime, timezone
 
@@ -34,7 +35,7 @@ class TestBuildDatetimeChunks:
         to_dt = _to_utc_datetime(date(2026, 3, 15), end_of_day=True)
         chunks = _build_datetime_chunks(from_dt, to_dt, 30)
         assert len(chunks) > 1
-        for (_, prev_to), (next_from, _) in zip(chunks, chunks[1:]):
+        for (_, prev_to), (next_from, _) in itertools.pairwise(chunks):
             assert prev_to == next_from
         assert chunks[0][0] == from_dt
         assert chunks[-1][1] == to_dt

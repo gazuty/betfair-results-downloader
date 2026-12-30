@@ -15,7 +15,7 @@ from betfair_results_downloader.racecard import RACECARD_COLUMNS
 
 
 @pytest.mark.parametrize(
-    "name,tagged",
+    ("name", "tagged"),
     [
         (
             "Horse Racing / Thurles 3rd Dec : R1 2m Hrd",

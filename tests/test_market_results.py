@@ -327,7 +327,7 @@ def test_a_leg_settled_after_the_market_was_last_seen_open_is_its_settlement() -
 
 
 @pytest.mark.parametrize(
-    "last_leg,expected",
+    ("last_leg", "expected"),
     [
         # Bets settle, then Betfair marks the market CLOSED: a leg up to an
         # hour before the last open sighting is still the settlement.
@@ -351,7 +351,7 @@ def test_the_settlement_lag_before_the_last_open_sighting(last_leg, expected) ->
 
 
 @pytest.mark.parametrize(
-    "last_leg,expected",
+    ("last_leg", "expected"),
     [
         # No lastPendingUtc on the row: the last open sighting is taken as
         # one run interval (10h) before the observed close, less the lag.

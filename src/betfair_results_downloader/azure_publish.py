@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 try:
-    import pyodbc  # type: ignore[import-not-found]
+    import pyodbc
 except Exception:  # pragma: no cover - environment-dependent native import
-    pyodbc = None  # type: ignore[assignment]
+    pyodbc = None
 
 if TYPE_CHECKING:
     import pyodbc as pyodbc_types
@@ -50,7 +50,7 @@ class AzureSyncPlan:
     update_count: int
     db_only_count: int
     rows_to_insert: list[tuple[Any, Any, Any, Any]]
-    rows_to_update: list[tuple[Any, Any, Any, Any]]
+    rows_to_update: list[tuple[Any, Any, Any]]
     db_only_keys: list[str]
 
 
@@ -90,7 +90,7 @@ def _profits_equal(a: Decimal | None, b: Decimal | None, tol: Decimal) -> bool:
 
 
 def read_existing_marketresults(
-    conn: "pyodbc_types.Connection", db_user_id: str
+    conn: pyodbc_types.Connection, db_user_id: str
 ) -> pd.DataFrame:
     query = """
         SELECT RTRIM(UserID) AS UserID, MarketID, Profit, Notes
@@ -105,7 +105,7 @@ def read_existing_marketresults(
 
 def _canonical_market_id(value: Any) -> str | None:
     key = _normalize_key(value)
-    return key if key else None
+    return key or None
 
 
 def build_sync_plan(
@@ -212,7 +212,7 @@ def build_sync_plan(
     )
 
 
-def apply_sync_plan(cur: "pyodbc_types.Cursor", plan: AzureSyncPlan) -> tuple[int, int]:
+def apply_sync_plan(cur: pyodbc_types.Cursor, plan: AzureSyncPlan) -> tuple[int, int]:
     inserted = 0
     updated = 0
 
@@ -238,7 +238,7 @@ def apply_sync_plan(cur: "pyodbc_types.Cursor", plan: AzureSyncPlan) -> tuple[in
 def publish_to_azure_sql(
     *,
     creds: dict[str, Any],
-    rows_to_write: Optional[List[Tuple[Decimal, Decimal, str]]],
+    rows_to_write: list[tuple[Decimal, Decimal, str]] | None,
     dry_run: bool,
 ) -> AzurePublishResult:
     """
@@ -249,7 +249,7 @@ def publish_to_azure_sql(
     - incremental sync: read existing, compare, update/insert differences
     """
     user = creds.get("user", {}) or {}
-    azsql = creds.get("azure_sql", None)
+    azsql = creds.get("azure_sql")
 
     db_user_id = (user.get("db_user_id") or "").strip() or None
     if db_user_id is None:

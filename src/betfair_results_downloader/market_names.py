@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, time, timedelta, timezone
-from typing import Any, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -70,7 +70,7 @@ _RE_EVENT_TIME = re.compile(r"^\d{1,2}:\d{2}\s+")
 _RE_EVENT_TIME_PARTS = re.compile(r"^(\d{1,2}):(\d{2})\s")
 
 
-def _event_type_int(event_type_id: Any) -> Optional[int]:
+def _event_type_int(event_type_id: Any) -> int | None:
     try:
         if event_type_id is None or pd.isna(event_type_id):
             return None
@@ -118,7 +118,7 @@ def _clean(value: Any) -> str:
     return str(value).strip()
 
 
-def _by_key(frame: Optional[pd.DataFrame], columns: list[str]) -> dict[str, dict]:
+def _by_key(frame: pd.DataFrame | None, columns: list[str]) -> dict[str, dict]:
     """Rows of ``frame`` keyed by numeric marketId; the last row wins."""
     if frame is None or frame.empty or "marketId" not in frame.columns:
         return {}
@@ -155,8 +155,8 @@ UK_STARTS_END_UTC = time(21, 30)
 
 def venue_track_evidence(
     markets: pd.DataFrame,
-    racecard: Optional[pd.DataFrame],
-    venue_store: Optional[pd.DataFrame] = None,
+    racecard: pd.DataFrame | None,
+    venue_store: pd.DataFrame | None = None,
 ) -> dict[tuple[int, str], set[str]]:
     """
     ``(eventTypeId, venue) -> every racecard track that venue has meant``.
@@ -180,20 +180,23 @@ def venue_track_evidence(
     cards = _by_key(racecard, ["eventName", "countryCode"])
     if cards:
         for key, et, desc in zip(
-            markets["_key"], markets["eventTypeId"], markets["evt_eventName"]
+            markets["_key"],
+            markets["eventTypeId"],
+            markets["evt_eventName"],
+            strict=True,
         ):
             card = cards.get(key)
-            numeric = _event_type_int(et)
+            event_type = _event_type_int(et)
             venue = item_description_venue(desc)
             track = racecard_track(card["eventName"]) if card else ""
             code = card.get("countryCode", "") if card else ""
-            if numeric is None or not venue or not is_country_track(track, code):
+            if event_type is None or not venue or not is_country_track(track, code):
                 continue
-            seen.setdefault((numeric, venue), set()).add(track)
+            seen.setdefault((event_type, venue), set()).add(track)
     return seen
 
 
-def _track_by_start_time(tracks: set[str], start: Optional[pd.Timestamp]) -> str:
+def _track_by_start_time(tracks: set[str], start: pd.Timestamp | None) -> str:
     """
     The one of an Australian and a UK or Irish track that races at
     ``start``; '' when the pair is not that, or the time does not decide.
@@ -213,11 +216,11 @@ def _track_by_start_time(tracks: set[str], start: Optional[pd.Timestamp]) -> str
 
 
 def resolve_track(
-    tracks: Optional[set[str]],
+    tracks: set[str] | None,
     *,
-    event_type_id: Optional[int],
+    event_type_id: int | None,
     venue: str,
-    start: Optional[pd.Timestamp],
+    start: pd.Timestamp | None,
 ) -> tuple[str, bool]:
     """
     The track a fallback name should carry, and whether the start time was
@@ -243,9 +246,7 @@ def resolve_track(
     return timed, bool(timed)
 
 
-def fallback_event_start(
-    event_desc: Any, settled: pd.Timestamp
-) -> Optional[pd.Timestamp]:
+def fallback_event_start(event_desc: Any, settled: pd.Timestamp) -> pd.Timestamp | None:
     """
     When the race was advertised to start, in ``settled``'s time zone;
     ``None`` when ``itemDescription`` gives no time.
@@ -293,9 +294,9 @@ def fallback_event_day(event_desc: Any, settled: pd.Timestamp) -> date:
 def resolve_market_names(
     markets: pd.DataFrame,
     *,
-    racecard: Optional[pd.DataFrame],
-    catalogue: Optional[pd.DataFrame],
-    venue_store: Optional[pd.DataFrame] = None,
+    racecard: pd.DataFrame | None,
+    catalogue: pd.DataFrame | None,
+    venue_store: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """
     Add ``sport``, ``market``, ``nameSource`` and ``countryByStartTime``
@@ -321,6 +322,7 @@ def resolve_market_names(
         out["evt_eventName"],
         out["mkt_marketName"],
         out["settled_dt_local"],
+        strict=True,
     ):
         sport = website_sport(et)
         sports.append(sport)
@@ -349,7 +351,7 @@ def resolve_market_names(
                     else None
                 )
                 track, by_time = resolve_track(
-                    evidence.get((numeric, venue)),
+                    evidence.get((numeric, venue)) if numeric is not None else None,
                     event_type_id=numeric,
                     venue=venue,
                     start=start,

@@ -8,7 +8,6 @@ import pandas as pd
 
 from betfair_results_downloader.downloader_core import _extract_item_description_fields
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
