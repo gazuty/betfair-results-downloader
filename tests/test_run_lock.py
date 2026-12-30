@@ -297,7 +297,6 @@ def test_the_scheduled_run_waits_and_a_backfill_does_not(tmp_path) -> None:
             runner, "compute_backfill_window", return_value=(FROM_DT, TO_DT, "gap")
         ),
         patch.object(runner, "upsert_schedule_state", return_value=False),
-        patch.object(runner, "write_today_success_marker"),
         patch.object(runner, "append_run_history"),
     ):
         runner.run_scheduled(_creds(tmp_path), ScheduleConfig())
@@ -324,7 +323,6 @@ def test_a_refused_scheduled_run_is_recorded_as_failed(tmp_path) -> None:
             runner, "compute_backfill_window", return_value=(FROM_DT, TO_DT, "gap")
         ),
         patch.object(runner, "upsert_schedule_state") as state,
-        patch.object(runner, "write_today_success_marker") as marker,
         patch.object(
             runner,
             "append_run_history",
@@ -335,9 +333,8 @@ def test_a_refused_scheduled_run_is_recorded_as_failed(tmp_path) -> None:
     assert not result.ok
     assert history[0]["status"] == "failed"
     assert "run did not start" in history[0]["message"]
-    # A run that never started confirms nothing: no checkpoint, no marker.
+    # A run that never started confirms nothing: no checkpoint.
     state.assert_not_called()
-    marker.assert_not_called()
 
 
 # -----------------------------

@@ -93,13 +93,11 @@ class TestFetchClearedOrdersRange:
     def test_paginates_until_empty_page_and_flattens_descriptions(self) -> None:
         client = _FakeClient(pages=[[_order("1"), _order("2")], [_order("3")], []])
         result = fetch_cleared_orders_df_range(
-            betfair={},
             from_date=date(2026, 1, 1),
             to_date=date(2026, 1, 1),
             api_client=client,
             page_size=2,
         )
-        assert result.attempted is True
         assert result.rows_downloaded == 3
         assert list(result.df_co["evt_eventName"].unique()) == ["Test Event"]
         assert "itemDescription" not in result.df_co.columns
@@ -111,7 +109,6 @@ class TestFetchClearedOrdersRange:
     def test_api_window_covers_the_full_final_day(self) -> None:
         client = _FakeClient(pages=[[]])
         fetch_cleared_orders_df_range(
-            betfair={},
             from_date=date(2026, 1, 1),
             to_date=date(2026, 1, 1),
             api_client=client,
@@ -122,12 +119,10 @@ class TestFetchClearedOrdersRange:
 
     def test_empty_range_returns_normalized_empty_frame(self) -> None:
         result = fetch_cleared_orders_df_range(
-            betfair={},
             from_date=date(2026, 1, 2),
             to_date=date(2026, 1, 1),
             api_client=_FakeClient(pages=[]),
         )
-        assert result.attempted is True
         assert result.rows_downloaded == 0
         assert "betId" in result.df_co.columns
 
@@ -166,7 +161,6 @@ def test_pagination_stops_when_no_more_available(monkeypatch):
     monkeypatch.setattr(downloader_core, "_call_list_cleared_orders", fake_call)
 
     result = downloader_core.fetch_cleared_orders_df_range(
-        betfair={},
         from_date=datetime(2026, 6, 1, tzinfo=timezone.utc),
         to_date=datetime(2026, 6, 2, tzinfo=timezone.utc),
         api_client=object(),

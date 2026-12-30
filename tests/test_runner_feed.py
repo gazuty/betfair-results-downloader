@@ -79,7 +79,7 @@ def _patches(tmp_path: Path, df: pd.DataFrame, client: MagicMock):
         patch(
             "betfair_results_downloader.downloader_core.fetch_cleared_orders_df_range",
             return_value=DownloadResult(
-                attempted=True, rows_downloaded=len(df), message="ok", df_co=df
+                rows_downloaded=len(df), message="ok", df_co=df
             ),
         ),
         patch(
@@ -87,7 +87,6 @@ def _patches(tmp_path: Path, df: pd.DataFrame, client: MagicMock):
             return_value=(
                 df,
                 EnrichResult(
-                    attempted=True,
                     markets_requested=0,
                     markets_returned=0,
                     message="ok",
@@ -153,9 +152,7 @@ def test_the_feed_is_built_after_the_status_and_commission_steps(
 
 def test_a_quiet_run_still_rebuilds_the_feed(tmp_path: Path) -> None:
     pd.DataFrame(_window()).to_csv(tmp_path / "cleared_orders_cleaned.csv", index=False)
-    empty = DownloadResult(
-        attempted=True, rows_downloaded=0, message="none", df_co=pd.DataFrame()
-    )
+    empty = DownloadResult(rows_downloaded=0, message="none", df_co=pd.DataFrame())
     with (
         patch.object(runner, "build_api_client", return_value=_client()),
         patch(

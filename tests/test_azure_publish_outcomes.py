@@ -5,7 +5,6 @@ from __future__ import annotations
 from decimal import Decimal
 from unittest.mock import MagicMock
 
-import pandas as pd
 import pytest
 
 import betfair_results_downloader.azure_publish as azure_publish
@@ -30,7 +29,6 @@ class TestBlockedConfigurations:
         result = publish_to_azure_sql(
             creds={"user": {}, "azure_sql": CREDS["azure_sql"]},
             rows_to_write=ROWS,
-            dry_run=False,
         )
         assert result.attempted is False
         assert result.ok is False
@@ -40,7 +38,7 @@ class TestBlockedConfigurations:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(azure_publish, "pyodbc", None)
-        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=False)
+        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS)
         assert result.attempted is False
         assert result.ok is False
         assert "pyodbc" in result.message
@@ -54,35 +52,11 @@ class TestFailureIsNotSuccess:
         fake_pyodbc.connect.side_effect = RuntimeError("login timeout")
         monkeypatch.setattr(azure_publish, "pyodbc", fake_pyodbc)
 
-        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=False)
+        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS)
 
         assert result.attempted is True
         assert result.ok is False
         assert "Azure publish failed" in result.message
-
-
-class TestDryRun:
-    def test_dry_run_is_ok_but_not_attempted(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        fake_conn = MagicMock()
-        fake_pyodbc = MagicMock()
-        fake_pyodbc.connect.return_value = fake_conn
-        monkeypatch.setattr(azure_publish, "pyodbc", fake_pyodbc)
-        monkeypatch.setattr(
-            azure_publish,
-            "read_existing_marketresults",
-            lambda conn, user: pd.DataFrame(
-                columns=["UserID", "MarketID", "Profit", "Notes"]
-            ),
-        )
-
-        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=True)
-
-        assert result.attempted is False
-        assert result.ok is True
-        assert result.rows_to_insert == 1
-        fake_conn.cursor.return_value.executemany.assert_not_called()
 
 
 # From launchd.err.log on 28 Nov 2026 (see test_azure_common).
@@ -107,7 +81,7 @@ class TestOpenSslFailureIsNamed:
         fake_pyodbc.connect.side_effect = RuntimeError(OPENSSL_ERROR)
         monkeypatch.setattr(azure_publish, "pyodbc", fake_pyodbc)
 
-        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=False)
+        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS)
 
         assert result.ok is False
         assert result.message.startswith(OPENSSL_CAUSE)
@@ -137,7 +111,7 @@ class TestOpenSslFailureIsNamed:
         assert "could not load OpenSSL 3" in caplog.text
         assert "falling back to CSV state" in caplog.text
 
-        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=False)
+        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS)
         assert result.message.startswith(OPENSSL_CAUSE)
         assert result.message.endswith(GENERIC_ERROR)
 
@@ -148,7 +122,7 @@ class TestOpenSslFailureIsNamed:
         fake_pyodbc.connect.side_effect = RuntimeError(GENERIC_ERROR)
         monkeypatch.setattr(azure_publish, "pyodbc", fake_pyodbc)
 
-        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=False)
+        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS)
 
         assert result.message == f"Azure publish failed: {GENERIC_ERROR}"
 
@@ -169,7 +143,7 @@ class TestOpenSslFailureIsNamed:
 
         monkeypatch.setattr(azure_publish, "read_existing_marketresults", dropped)
 
-        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=False)
+        result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS)
 
         assert result.message == f"Azure publish failed: {GENERIC_ERROR}"
 
@@ -188,7 +162,7 @@ def test_a_failing_rollback_does_not_hide_the_publish_error(
 
     monkeypatch.setattr(azure_publish, "read_existing_marketresults", broken_read)
 
-    result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=False)
+    result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS)
 
     assert result.ok is False
     assert "communication link failure" in result.message

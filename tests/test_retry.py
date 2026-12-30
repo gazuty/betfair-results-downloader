@@ -139,9 +139,7 @@ def _quiet_pipeline(tmp_path, *patches) -> RunResult:
         patch.object(runner, "build_api_client"),
         patch(
             "betfair_results_downloader.downloader_core.fetch_cleared_orders_df_range",
-            return_value=DownloadResult(
-                attempted=True, rows_downloaded=0, message="none"
-            ),
+            return_value=DownloadResult(rows_downloaded=0, message="none"),
         ),
         patches[0],
         patches[1],
@@ -207,7 +205,6 @@ def _scheduled(tmp_path, result: RunResult, state_written: bool = True) -> dict:
             runner, "compute_backfill_window", return_value=(FROM_DT, TO_DT, "gap")
         ),
         patch.object(runner, "upsert_schedule_state", return_value=state_written),
-        patch.object(runner, "write_today_success_marker"),
         patch.object(
             runner, "append_run_history", side_effect=lambda _d, r: history.append(r)
         ),
@@ -600,7 +597,6 @@ def _real_retry(monkeypatch, log_dir: Path, results: Path, **patches):
         patch.object(runner, "_preflight_disk", return_value=(True, None)),
         patch.object(runner, "compute_backfill_window", side_effect=compute_window),
         patch.object(runner, "upsert_schedule_state", return_value=False),
-        patch.object(runner, "write_today_success_marker"),
         patch.object(runner, "_run_pipeline", return_value=pipeline) as ran,
     ):
         code = main(["retry"])
@@ -938,7 +934,6 @@ def test_a_scheduled_run_computes_its_window_after_it_has_the_lock(tmp_path) -> 
         patch.object(runner, "_preflight_disk", side_effect=preflight),
         patch.object(runner, "compute_backfill_window", side_effect=window),
         patch.object(runner, "upsert_schedule_state", return_value=False),
-        patch.object(runner, "write_today_success_marker"),
         patch.object(runner, "_run_pipeline", return_value=done),
     ):
         runner.run_scheduled(
@@ -1020,7 +1015,6 @@ def test_a_scheduled_run_keeps_the_lock_until_its_result_is_recorded(tmp_path) -
             runner, "compute_backfill_window", return_value=(FROM_DT, TO_DT, "gap")
         ),
         patch.object(runner, "upsert_schedule_state", return_value=False),
-        patch.object(runner, "write_today_success_marker"),
         patch.object(runner, "_run_pipeline", return_value=done) as ran,
         patch.object(runner, "append_run_history", side_effect=append),
     ):

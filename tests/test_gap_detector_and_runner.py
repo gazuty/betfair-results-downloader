@@ -12,7 +12,7 @@ import pytest
 
 from betfair_results_downloader.config import ScheduleConfig, parse_schedule_config
 from betfair_results_downloader.scheduler.gap_detector import (
-    _max_settled_date_from_csv,
+    _max_settled_datetime_from_csv,
     compute_backfill_window,
 )
 from betfair_results_downloader.scheduler.runner import (
@@ -221,7 +221,7 @@ class TestComputeBackfillWindow:
 
 
 class TestRunScheduled:
-    def test_scheduled_run_no_longer_skips_after_local_marker_exists(
+    def test_a_marker_file_left_by_an_older_version_does_not_skip_the_run(
         self, tmp_path: Path
     ) -> None:
         cfg = _default_schedule_cfg(log_dir=str(tmp_path))
@@ -426,7 +426,9 @@ class TestMaxSettledDateFromCsv:
                 ]
             }
         ).to_csv(csv_path, index=False)
-        assert _max_settled_date_from_csv(tmp_path) == date(2026, 4, 5)
+        assert _max_settled_datetime_from_csv(tmp_path) == datetime(
+            2026, 4, 5, tzinfo=timezone.utc
+        )
 
 
 class TestRunPipelineOutcomes:
@@ -479,9 +481,7 @@ class TestRunPipelineOutcomes:
         cfg = _default_schedule_cfg()
         from_dt = datetime(2026, 6, 6, 17, 30, tzinfo=timezone.utc)
         to_dt = datetime(2026, 6, 6, 19, 30, tzinfo=timezone.utc)
-        empty = DownloadResult(
-            attempted=True, rows_downloaded=0, message="none", df_co=pd.DataFrame()
-        )
+        empty = DownloadResult(rows_downloaded=0, message="none", df_co=pd.DataFrame())
 
         with (
             patch(
@@ -528,12 +528,10 @@ class TestRunPipelineOutcomes:
                 "settledDate": ["2026-06-06T18:00:00Z"],
             }
         )
-        dl = DownloadResult(attempted=True, rows_downloaded=1, message="ok", df_co=df)
+        dl = DownloadResult(rows_downloaded=1, message="ok", df_co=df)
         enr = (
             df,
-            EnrichResult(
-                attempted=True, markets_requested=0, markets_returned=0, message="ok"
-            ),
+            EnrichResult(markets_requested=0, markets_returned=0, message="ok"),
         )
         csvr = CsvWriteResult(
             canonical_path=tmp_path / "cleared_orders_cleaned.csv",
@@ -653,7 +651,7 @@ class TestRunPipelineOutcomes:
                 "settledDate": ["2026-06-06T18:00:00Z"],
             }
         )
-        dl = DownloadResult(attempted=True, rows_downloaded=1, message="ok", df_co=df)
+        dl = DownloadResult(rows_downloaded=1, message="ok", df_co=df)
         csvr = CsvWriteResult(
             canonical_path=tmp_path / "cleared_orders_cleaned.csv",
             snapshot_path=tmp_path / "snap.csv.gz",

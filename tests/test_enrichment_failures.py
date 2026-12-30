@@ -73,7 +73,6 @@ def _enrich(tmp_path: Path, catalogues: object) -> tuple[pd.DataFrame, EnrichRes
     ):
         return enrich_with_market_catalogue(
             df_co=_orders(),
-            betfair={},
             cache_dir=tmp_path,
             sleep_seconds=0,
             api_client=client,
@@ -210,7 +209,7 @@ def _run(tmp_path: Path, enrichment: object) -> runner.RunResult:
         patch(
             f"{core}.fetch_cleared_orders_df_range",
             return_value=DownloadResult(
-                attempted=True, rows_downloaded=len(df), message="ok", df_co=df
+                rows_downloaded=len(df), message="ok", df_co=df
             ),
         ),
         patch(f"{core}.enrich_with_market_catalogue", side_effect=enrichment),
@@ -229,7 +228,6 @@ def _run(tmp_path: Path, enrichment: object) -> runner.RunResult:
 
 def _result(problem: str = "") -> EnrichResult:
     return EnrichResult(
-        attempted=True,
         markets_requested=2,
         markets_returned=2,
         message="ok",

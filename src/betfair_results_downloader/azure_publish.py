@@ -24,8 +24,8 @@ class AzurePublishResult:
     """
     Outcome of one publish call.
 
-    ``attempted`` means DB writes were attempted (False for dry runs and
-    blocked configurations); ``ok`` means the call completed without error.
+    ``attempted`` means DB writes were attempted (False for blocked
+    configurations); ``ok`` means the call completed without error.
     A failed publish is ``attempted=True, ok=False`` — callers must check
     ``ok``, not just ``attempted``, before reporting success.
     """
@@ -34,7 +34,6 @@ class AzurePublishResult:
     ok: bool = True
     inserted_rows: int = 0
     updated_rows: int = 0
-    deleted_rows: int = 0
     existing_rows_in_db: int = 0
     matching_rows_unchanged: int = 0
     rows_to_update: int = 0
@@ -52,7 +51,6 @@ class AzureSyncPlan:
     db_only_count: int
     rows_to_insert: list[tuple[Any, Any, Any, Any]]
     rows_to_update: list[tuple[Any, Any, Any]]
-    db_only_keys: list[str]
 
 
 def _to_decimal(value: Any) -> Decimal | None:
@@ -209,7 +207,6 @@ def build_sync_plan(
         db_only_count=len(db_only),
         rows_to_insert=rows_to_insert,
         rows_to_update=rows_to_update,
-        db_only_keys=sorted(set(db_only["MarketID_key"].tolist())),
     )
 
 
@@ -240,12 +237,12 @@ def publish_to_azure_sql(
     *,
     creds: dict[str, Any],
     rows_to_write: list[tuple[Decimal, Decimal, str]] | None,
-    dry_run: bool,
 ) -> AzurePublishResult:
     """
-    GUI branch Azure publisher (real implementation):
-    - gated by enable_azure_sql in pipeline (not here)
-    - if dry_run True => skip DB writes
+    Write one run's market results to Azure SQL.
+
+    - the four publish gates are checked by the pipeline, not here: a call
+      to this function writes
     - requires user.db_user_id and azure_sql block in credentials.json
     - incremental sync: read existing, compare, update/insert differences
     """
@@ -299,21 +296,6 @@ def publish_to_azure_sql(
         df_existing = read_existing_marketresults(conn, db_user_id)
         plan = build_sync_plan(df_new, df_existing)
 
-        if dry_run:
-            return AzurePublishResult(
-                attempted=False,
-                ok=True,
-                inserted_rows=0,
-                updated_rows=0,
-                deleted_rows=0,
-                existing_rows_in_db=plan.existing_count,
-                matching_rows_unchanged=plan.unchanged_count,
-                rows_to_update=plan.update_count,
-                rows_to_insert=plan.new_count,
-                rows_db_only_not_in_new=plan.db_only_count,
-                message="Dry run: no changes applied.",
-            )
-
         inserted, updated = apply_sync_plan(cur, plan)
         conn.commit()
 
@@ -322,7 +304,6 @@ def publish_to_azure_sql(
             ok=True,
             inserted_rows=inserted,
             updated_rows=updated,
-            deleted_rows=0,
             existing_rows_in_db=plan.existing_count,
             matching_rows_unchanged=plan.unchanged_count,
             rows_to_update=plan.update_count,
@@ -349,7 +330,6 @@ def publish_to_azure_sql(
             ok=False,
             inserted_rows=0,
             updated_rows=0,
-            deleted_rows=0,
             message=f"Azure publish failed: {detail}",
         )
     finally:

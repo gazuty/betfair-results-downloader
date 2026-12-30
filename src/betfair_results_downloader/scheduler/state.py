@@ -332,22 +332,3 @@ def append_run_history(
         logger.warning("Failed to append to run_history.jsonl: %s", exc)
         return False
     return True
-
-
-def _marker_filename(marker_date: date, marker_namespace: str = "local") -> str:
-    return f"last_success_{marker_namespace}_{marker_date.isoformat()}.marker"
-
-
-def write_today_success_marker(
-    log_dir: str | Path, today_date: date, marker_namespace: str = "local"
-) -> None:
-    if not log_dir:
-        logger.debug("write_today_success_marker: log_dir empty, skipping.")
-        return
-    try:
-        log_path = Path(log_dir)
-        log_path.mkdir(parents=True, exist_ok=True)
-        marker = log_path / _marker_filename(today_date, marker_namespace)
-        marker.touch(exist_ok=True)
-    except Exception as exc:
-        logger.warning("Failed to write success marker: %s", exc)

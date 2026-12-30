@@ -51,7 +51,6 @@ For `Australia/Sydney`, this means all four scheduled runs can perform real down
 
 State and logs therefore expose both day-level and timestamp-level perspectives:
 - Azure ScheduleState stores `LastCoveredDateUtc`, `LastCoveredDateLocal`, `LastCoveredTimezone`, and `LastConfirmedSettledAtUtc`
-- local marker files still store both `last_success_local_YYYY-MM-DD.marker` and `last_success_utc_YYYY-MM-DD.marker` for audit visibility
 - `run_history.jsonl` records `today_local`, `today_utc`, `schedule_timezone`, `from_dt_utc`, `to_dt_utc`, and `last_confirmed_settled_at_utc`
 
 For an existing Azure `ScheduleState` table, run the schema upgrade if the table was created by an earlier version:

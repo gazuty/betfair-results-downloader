@@ -146,9 +146,7 @@ def test_notifier_keeps_embedded_slack_creds_when_schedule_is_malformed(
     )
     monkeypatch.setattr(
         "betfair_results_downloader.slack_notify.post_message",
-        lambda text, creds=None, channel_override=None: (
-            captured.update(text=text, creds=creds) or "1.0"
-        ),
+        lambda text, creds=None: captured.update(text=text, creds=creds) or "1.0",
     )
 
     from betfair_results_downloader.cli.notify import post_to_slack
@@ -179,9 +177,7 @@ def test_notifier_falls_back_to_empty_creds_when_credentials_unreadable(
     )
     monkeypatch.setattr(
         "betfair_results_downloader.slack_notify.post_message",
-        lambda text, creds=None, channel_override=None: (
-            captured.update(creds=creds) or "1.0"
-        ),
+        lambda text, creds=None: captured.update(creds=creds) or "1.0",
     )
 
     from betfair_results_downloader.cli.notify import post_to_slack
@@ -224,9 +220,7 @@ def test_successful_report_posts_with_already_loaded_creds(monkeypatch) -> None:
     monkeypatch.setattr("betfair_results_downloader.secrets.load_credentials", explode)
     monkeypatch.setattr(
         "betfair_results_downloader.slack_notify.post_message",
-        lambda text, creds=None, channel_override=None: (
-            captured.update(creds=creds) or "1.0"
-        ),
+        lambda text, creds=None: captured.update(creds=creds) or "1.0",
     )
 
     from betfair_results_downloader.cli.notify import post_to_slack
@@ -474,7 +468,7 @@ def test_build_failure_detail_survives_slack_link_syntax(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "betfair_results_downloader.slack_notify.post_message",
-        lambda text, creds=None, channel_override=None: sent.append(text) or "1.0",
+        lambda text, creds=None: sent.append(text) or "1.0",
     )
 
     exit_code = main(["dm-report", "--post-slack"])

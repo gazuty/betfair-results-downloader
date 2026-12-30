@@ -1,7 +1,7 @@
 """
 scheduler/installers/launchd.py
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-macOS launchd-based scheduler installer (Phase 3.1).
+macOS launchd-based scheduler installer.
 
 Generates a LaunchAgent plist with ``StartCalendarInterval`` entries derived
 from ``schedule.primary_time`` + ``schedule.retry_times``, then loads/unloads

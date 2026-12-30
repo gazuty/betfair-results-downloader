@@ -150,7 +150,6 @@ def _parse_retry_after(value: str | None) -> float | None:
 def post_message(
     text: str,
     creds: dict[str, Any] | None = None,
-    channel_override: str | None = None,
     *,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
@@ -170,7 +169,7 @@ def post_message(
     token, channel = load_slack_config(creds)
     payload = json.dumps(
         {
-            "channel": channel_override or channel,
+            "channel": channel,
             "text": text,
             "unfurl_links": False,
             "unfurl_media": False,

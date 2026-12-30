@@ -8,6 +8,12 @@
 - **Documentation brought in line with 0.9.0.** `betfair.certs_dir` is described as needed by every command that logs in to Betfair, not only scheduled runs, and `docs/scheduling.md` says which changes need the launchd jobs reinstalled (new times, log folder, repo or Python path; other settings are read on each run). The configuration reference gains the missing `report` and `slack` sections, and exit codes are corrected or added for `auth-test`, `racecard`, `dm-report` and `schedule`. The rollout history table and the note on removed Azure recovery tools are gone.
 - **Community files.** A code of conduct, bug and feature issue templates (security reports are routed to the private process) and a pull request template.
 
+### Removed
+
+- **Success marker files.** A scheduled run that succeeded left two empty files a day in the log directory (`last_success_local_YYYY-MM-DD.marker` and `last_success_utc_YYYY-MM-DD.marker`). Nothing has read them since 0.5 and nothing removed them, so they only piled up; `run_history.jsonl` already records every run. No new ones are written. Files left by earlier versions are ignored and can be deleted.
+- **The interactive login fallback in the download and enrichment functions.** `fetch_cleared_orders_df_range` and `enrich_with_market_catalogue` took a credentials dict and logged in by password when no session was passed. Every command passes a certificate session, so the fallback never ran. Both now require `api_client` and no longer take `betfair`.
+- **Fields and parameters that could hold only one value.** `DownloadResult.attempted` and `EnrichResult.attempted` (always true), `AzurePublishResult.deleted_rows` (always 0, nothing is ever deleted), `AzureSyncPlan.db_only_keys` (never read), the `dry_run` parameter of `publish_to_azure_sql` (the pipeline's gates decide whether to publish and always passed `False`; `user.dry_run` in the settings is unchanged), `channel_override` on `slack_notify.post_message`, and `_max_settled_date_from_csv`.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added

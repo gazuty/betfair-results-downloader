@@ -52,7 +52,7 @@ The timezone, limits and flags in this block are read by every `run` and `backfi
 | `max_backfill_days` | int | `90` | Maximum days to back-fill in a single run; 1 to 365 |
 | `chunk_days` | int | `30` | Betfair API window size in days; 1 to 90 |
 | `min_overlap_hours` | int | `2` | Hours to rewind before the last confirmed settled timestamp for safety overlap |
-| `log_dir` | string | `""` | Directory for `run_history.jsonl`, `last_success_local_*.marker`, and `last_success_utc_*.marker` files (defaults to `outputs/` when empty), and the job logs (`launchd.*.log`, `racecard.*.log`, `retry.*.log`). Reinstall the jobs after changing it |
+| `log_dir` | string | `""` | Directory for `run_history.jsonl` (defaults to `outputs/` when empty), and the job logs (`launchd.*.log`, `racecard.*.log`, `retry.*.log`). Reinstall the jobs after changing it |
 
 ## `azure_sql` (required only if `user.enable_azure_sql = true`)
 
