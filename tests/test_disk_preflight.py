@@ -93,7 +93,7 @@ def test_dm_report_carries_the_soft_warning(monkeypatch, tmp_path, capsys) -> No
     _fake_usage(monkeypatch, 6 * GB)
     monkeypatch.setattr(shutil, "disk_usage", lambda _p: Usage(228 * GB, 0, 6 * GB))
 
-    from betfair_results_downloader.__main__ import main
+    from betfair_results_downloader.cli import main
 
     assert main(["dm-report", "--csv", str(csv_path)]) == 0
     out = capsys.readouterr().out
@@ -108,7 +108,7 @@ def test_dm_report_is_clean_on_a_healthy_disk(monkeypatch, tmp_path, capsys) -> 
     )
     monkeypatch.setattr(shutil, "disk_usage", lambda _p: Usage(228 * GB, 0, 76 * GB))
 
-    from betfair_results_downloader.__main__ import main
+    from betfair_results_downloader.cli import main
 
     assert main(["dm-report", "--csv", str(csv_path)]) == 0
     assert "Disk low" not in capsys.readouterr().out
@@ -174,16 +174,16 @@ def test_hard_floor_refusal_is_recorded_in_run_history(monkeypatch, tmp_path) ->
 
 def test_successful_run_with_soft_warning_posts_to_slack(monkeypatch) -> None:
     """A warning that only lands in scheduler stdout is not a warning."""
-    from betfair_results_downloader.__main__ import main
+    from betfair_results_downloader.cli import main
     from betfair_results_downloader.scheduler.runner import RunResult
 
     posted: list[str] = []
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._post_to_slack",
+        "betfair_results_downloader.cli.notify.post_to_slack",
         lambda text, creds=None: posted.append(text) or 0,
     )
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *a, **k: ({"paths": {"results_csv_dir": "/tmp"}}, object()),
     )
     monkeypatch.setattr(
@@ -199,16 +199,16 @@ def test_successful_run_with_soft_warning_posts_to_slack(monkeypatch) -> None:
 
 
 def test_successful_run_without_warning_stays_silent(monkeypatch) -> None:
-    from betfair_results_downloader.__main__ import main
+    from betfair_results_downloader.cli import main
     from betfair_results_downloader.scheduler.runner import RunResult
 
     posted: list[str] = []
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._post_to_slack",
+        "betfair_results_downloader.cli.notify.post_to_slack",
         lambda text, creds=None: posted.append(text) or 0,
     )
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *a, **k: ({"paths": {"results_csv_dir": "/tmp"}}, object()),
     )
     monkeypatch.setattr(

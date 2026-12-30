@@ -242,7 +242,7 @@ def _refresh_market_status(
     needs from the canonical on disk.
 
     Supplementary like enrichment: never raises. Returns a ⚠️ warning string
-    on failure so the caller can carry it on the run message, where _cmd_run
+    on failure so the caller can carry it on the run message, where cmd_run
     posts it to Slack as "succeeded with a warning". Until the next run
     re-checks, the report counts this window's markets as final.
     """

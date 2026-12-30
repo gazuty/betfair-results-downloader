@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from betfair_results_downloader.__main__ import main
+from betfair_results_downloader.cli import main
 from betfair_results_downloader.commission import COMMISSION_FILENAME, CommissionResult
 
 
@@ -50,7 +50,7 @@ def test_backfill_commission_wires_the_range_and_client_into_the_update(
         path=tmp_path / ".cache" / COMMISSION_FILENAME,
     )
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda validate=False: (_creds(tmp_path), ScheduleConfig(chunk_days=7)),
     )
     with (
@@ -85,7 +85,7 @@ def test_backfill_commission_warns_when_the_range_predates_availability(
     from betfair_results_downloader.config import ScheduleConfig
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda validate=False: (_creds(tmp_path), ScheduleConfig()),
     )
     result = CommissionResult(attempted=True, fetched=0, requeried=0, message="nothing")
@@ -114,7 +114,7 @@ def test_backfill_commission_reports_a_failed_read(
     from betfair_results_downloader.config import ScheduleConfig
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda validate=False: (_creds(tmp_path), ScheduleConfig()),
     )
     with (

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import pytest
 
-from betfair_results_downloader.__main__ import main
+from betfair_results_downloader.cli import main
 from betfair_results_downloader.commission import COMMISSION_COLUMNS
 from betfair_results_downloader.market_status import STATUS_COLUMNS
 from betfair_results_downloader.reporting.breakout import (
@@ -526,7 +526,7 @@ def _results_dir(tmp_path) -> str:
 
 def _run_dm_report(monkeypatch, capsys, creds: dict) -> str:
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *_a, **_k: (creds, None),
     )
     assert main(["dm-report", "--at", "2026-06-06T21:00:00+10:00"]) == 0

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from betfair_results_downloader.__main__ import main
+from betfair_results_downloader.cli import main
 from betfair_results_downloader.reporting.daily_dm_report import (
     resolve_default_results_csv,
 )
@@ -23,7 +23,7 @@ def test_cli_dm_report_renders_from_discovered_results_csv(
         return ({"paths": {"results_csv_dir": str(results_dir)}}, None)
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule", fake_loader
+        "betfair_results_downloader.cli.context.load_creds_and_schedule", fake_loader
     )
 
     exit_code = main(

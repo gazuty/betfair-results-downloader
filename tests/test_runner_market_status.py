@@ -170,7 +170,7 @@ def test_status_failure_is_non_fatal_but_announced(tmp_path: Path) -> None:
 
     assert result.ok is True
     assert result.status == "success"
-    # The ⚠️ is what _cmd_run keys on to post a "succeeded with a warning"
+    # The ⚠️ is what cmd_run keys on to post a "succeeded with a warning"
     # to Slack; a silent degradation here would be exactly the failure mode
     # this project keeps paying for.
     assert "⚠️ Market settlement status check failed" in result.message

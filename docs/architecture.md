@@ -35,7 +35,18 @@
 
 ```
 src/betfair_results_downloader/
-  __main__.py             # CLI entry point: every `betfair-results` command
+  __main__.py             # `python -m betfair_results_downloader`; hands over to cli
+  cli/
+    __init__.py           # main(): parses the arguments and calls the command's handler
+    parser.py             # Every command and flag
+    context.py            # Shared by all commands: credentials loading, logging, argument types
+    notify.py             # Slack delivery for alerts and reports
+    auth.py               # auth-test
+    run.py                # run, retry
+    download.py           # backfill, backfill-commission, racecard, seed-venues
+    data.py               # backup, export-market-results, audit
+    report.py             # dm-report
+    schedule.py           # schedule
   config.py               # Typed, strict readers for credentials.json settings
   secrets.py              # Credentials file resolver and validator
   paths.py                # Results and backup directory resolution (fail-loud, no guessing)

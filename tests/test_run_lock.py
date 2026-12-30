@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from betfair_results_downloader import run_lock
-from betfair_results_downloader.__main__ import main
+from betfair_results_downloader.cli import main
 from betfair_results_downloader.config import ScheduleConfig
 from betfair_results_downloader.market_results import FEED_FILENAME
 from betfair_results_downloader.run_lock import (
@@ -347,7 +347,7 @@ def test_a_refused_scheduled_run_is_recorded_as_failed(tmp_path) -> None:
 
 def _use_creds(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda validate=False: (_creds(tmp_path), ScheduleConfig()),
     )
 

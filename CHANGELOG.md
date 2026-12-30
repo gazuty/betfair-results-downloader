@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **The command line is a package, not one 1,600-line file.** `__main__.py` held every command. Each now has its own module under `cli/` (`run.py`, `download.py`, `data.py`, `report.py`, `schedule.py`, `auth.py`), with the parser, the shared helpers and Slack delivery beside them, and `main()` picks the handler from a table. Nothing a user types or sees has changed: the help text of every command is identical. Code that imported private helpers from `betfair_results_downloader.__main__` must import them from `betfair_results_downloader.cli` instead; `__main__.main` and the `betfair-results` command are unchanged.
 - **Documentation brought in line with 0.9.0.** `betfair.certs_dir` is described as needed by every command that logs in to Betfair, not only scheduled runs, and `docs/scheduling.md` says which changes need the launchd jobs reinstalled (new times, log folder, repo or Python path; other settings are read on each run). The configuration reference gains the missing `report` and `slack` sections, and exit codes are corrected or added for `auth-test`, `racecard`, `dm-report` and `schedule`. The rollout history table and the note on removed Azure recovery tools are gone.
 - **Community files.** A code of conduct, bug and feature issue templates (security reports are routed to the private process) and a pull request template.
 
