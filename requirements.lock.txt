@@ -9,12 +9,12 @@
 # this list with:  pip freeze --exclude-editable
 betfairlightweight==2.24.0
 certifi==2026.11.20
-charset-normalizer==3.5.1
-idna==3.20
-numpy==2.5.3
-pandas==3.0.6
-pyodbc==5.3.0
+charset-normalizer==3.5.3
+idna==3.22
+numpy==2.6.0
+pandas==3.1.2
+pyodbc==5.5.0
 python-dateutil==4.0.0
 requests==2.34.2
 tzdata==2026.6
-urllib3==2.8.0
+urllib3==2.8.1
