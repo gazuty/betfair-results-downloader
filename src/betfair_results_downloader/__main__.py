@@ -20,16 +20,68 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import re
 import sys
 from functools import partial
 
+from .config import parse_user_settings
+
 
 def _mask(s: str | None) -> str:
+    """
+    Enough of a setting to recognise it by, never enough to help guess it:
+    the first two characters of a value of eight or more, and its length.
+    """
     if not s:
         return "<empty>"
-    if len(s) <= 4:
-        return "*" * len(s)
-    return s[:2] + "*" * (len(s) - 4) + s[-2:]
+    if len(s) < 8:
+        return f"<set, {len(s)} characters>"
+    return f"{s[:2]}… ({len(s)} characters)"
+
+
+def _positive_int(text: str) -> int:
+    """argparse type: a whole number of one or more."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected a whole number, got {text!r}"
+        ) from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, got {value}")
+    return value
+
+
+def _hh_mm(text: str) -> str:
+    """argparse type: a time of day as HH:MM, returned as given."""
+    from .config import parse_hh_mm
+
+    try:
+        parse_hh_mm(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+    return text.strip()
+
+
+def _hh_mm_list(text: str) -> list[str]:
+    """argparse type: comma-separated times of day."""
+    return [_hh_mm(part) for part in text.split(",") if part.strip()]
+
+
+def _resolved_credentials_path():
+    """
+    The credentials path, or exit 2 when the pointer file to it is broken.
+
+    A pointer that cannot be read is bad configuration like any other, and
+    is reported the same way instead of as a traceback.
+    """
+    from .secrets import CredentialsPointerError, credentials_path
+
+    try:
+        return credentials_path()
+    except CredentialsPointerError as exc:
+        print(f"FAIL: {exc}")
+        sys.exit(2)
 
 
 def _cmd_auth_test(_args: argparse.Namespace) -> int:
@@ -41,12 +93,12 @@ def _cmd_auth_test(_args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from .scheduler.auth import CERT_FILENAME, KEY_FILENAME, build_api_client
-    from .secrets import credentials_path, load_credentials
+    from .secrets import load_credentials
 
     print("Betfair auth-test (cert-based non-interactive login)")
     print("-" * 60)
 
-    creds_path = credentials_path()
+    creds_path = _resolved_credentials_path()
     print(f"Credentials source : {creds_path}")
     if not creds_path.exists():
         print("FAIL: credentials file does not exist at the resolved path.")
@@ -92,7 +144,8 @@ def _cmd_auth_test(_args: argparse.Namespace) -> int:
             client.logout()
         return 1
 
-    print(f"OK: session_token obtained (length={len(token)}, masked={_mask(token)})")
+    # Its length only: a session token is a live credential while it lasts.
+    print(f"OK: session_token obtained (length={len(token)})")
     try:
         client.logout()
         print("OK: logout() clean")
@@ -110,10 +163,10 @@ def _load_creds_and_schedule(validate: bool = False):
     errors — download commands should fail fast on bad configuration rather
     than mid-run with a rawer error. Warnings are printed but not fatal.
     """
-    from .config import parse_schedule_config
-    from .secrets import credentials_path, load_credentials
+    from .config import ConfigError, parse_schedule_config
+    from .secrets import load_credentials
 
-    creds_path = credentials_path()
+    creds_path = _resolved_credentials_path()
     if not creds_path.exists():
         print(f"FAIL: credentials file not found at {creds_path}")
         sys.exit(2)
@@ -136,7 +189,14 @@ def _load_creds_and_schedule(validate: bool = False):
                 print(f"  - {err}")
             sys.exit(2)
 
-    schedule_cfg = parse_schedule_config(creds)
+    if not isinstance(creds, dict):
+        print("FAIL: credentials.json must contain a JSON object.")
+        sys.exit(2)
+    try:
+        schedule_cfg = parse_schedule_config(creds)
+    except ConfigError as exc:
+        print(f"FAIL: invalid configuration: {exc}")
+        sys.exit(2)
     return creds, schedule_cfg
 
 
@@ -492,7 +552,9 @@ def _cmd_backfill(args: argparse.Namespace) -> int:
     Downloads/enriches/writes CSV for [--from, --to]. Does not update
     scheduler coverage dates (UTC or local) or write a success marker.
 
-    Exit codes: 0=success, 1=failure, 2=bad arguments or configuration.
+    Exit codes: 0=success, 1=failure or a partial result (for example the
+    CSV was written but the Azure publish failed), 2=bad arguments or
+    configuration. ``run`` treats a partial result the same way.
     """
     import logging
     from datetime import date
@@ -520,11 +582,12 @@ def _cmd_backfill(args: argparse.Namespace) -> int:
 
     result = run_backfill(creds, schedule_cfg, from_date, to_date)
 
-    if result.ok:
+    if result.ok and result.status == "success":
         print(f"OK ({result.status}): {result.message}")
         return 0
 
-    print(f"FAIL ({result.status}): {result.message}")
+    label = "PARTIAL" if result.ok else "FAIL"
+    print(f"{label} ({result.status}): {result.message}")
     for err in result.errors:
         print(f"  - {err}")
     return 1
@@ -807,9 +870,8 @@ def _cmd_backup(args: argparse.Namespace) -> int:
 
     try:
         results_dir = resolve_results_dir(creds)
-        user = creds.get("user", {}) or {}
         tiers = resolve_backup_retention(
-            creds, int(user.get("snapshot_retention_days", 14))
+            creds, parse_user_settings(creds).snapshot_retention_days
         )
     except (ResultsDirNotConfigured, AttributeError, TypeError, ValueError) as exc:
         print(f"FAIL: invalid backup configuration: {exc}")
@@ -850,10 +912,15 @@ def _cmd_export_market_results(_args: argparse.Namespace) -> int:
     creds, _schedule_cfg = _load_creds_and_schedule(validate=False)
 
     from .market_results import build_market_results_from_disk, write_market_results
-    from .paths import resolve_results_dir
+    from .paths import ResultsDirNotConfigured, resolve_results_dir
     from .run_lock import PipelineBusy, pipeline_lock
 
-    results_dir = resolve_results_dir(creds)
+    try:
+        results_dir = resolve_results_dir(creds)
+    except (ResultsDirNotConfigured, AttributeError):
+        # AttributeError: paths may be any JSON shape.
+        print("FAIL: paths.results_csv_dir is not configured in credentials.json")
+        return 2
     try:
         # Under the lock so the feed is never built from a canonical or a
         # store that a run is half-way through replacing one after another.
@@ -1070,7 +1137,8 @@ def _cmd_dm_report(args: argparse.Namespace) -> int:
     report_dt = None
     if getattr(args, "at", None):
         try:
-            report_dt = datetime.fromisoformat(args.at)
+            # Python 3.10's fromisoformat does not read a trailing "Z".
+            report_dt = datetime.fromisoformat(re.sub(r"[zZ]$", "+00:00", args.at))
         except ValueError as exc:
             msg = f"FAIL: invalid --at datetime, expected ISO-8601: {exc}"
             print(msg)
@@ -1166,9 +1234,7 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
         if getattr(args, "time", None) or getattr(args, "retries", None):
             from dataclasses import replace
 
-            retry_list = [
-                r.strip() for r in (args.retries or "").split(",") if r.strip()
-            ]
+            retry_list = args.retries or []
             schedule_cfg = replace(
                 schedule_cfg,
                 primary_time=args.time or schedule_cfg.primary_time,
@@ -1274,7 +1340,7 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
         repo_root = Path(__file__).resolve().parents[2]
         log_dir_raw = schedule_cfg.log_dir or str(repo_root / "outputs")
         log_dir = Path(log_dir_raw).expanduser()
-        tail_n = getattr(args, "tail", 50) or 50
+        tail_n = args.tail
         output = installer.logs(log_dir=log_dir, tail_n=tail_n)
         print(output)
         return 0
@@ -1315,13 +1381,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--from",
         dest="from_date",
         metavar="YYYY-MM-DD",
-        help="Inclusive start date (required)",
+        help="Inclusive start date, a UTC day (required)",
     )
     bf.add_argument(
         "--to",
         dest="to_date",
         metavar="YYYY-MM-DD",
-        help="Inclusive end date (required)",
+        help="Inclusive end date, a UTC day (required)",
     )
     bc = sub.add_parser(
         "backfill-commission",
@@ -1331,13 +1397,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--from",
         dest="from_date",
         metavar="YYYY-MM-DD",
-        help="Inclusive start date (required)",
+        help="Inclusive start date, a UTC day (required)",
     )
     bc.add_argument(
         "--to",
         dest="to_date",
         metavar="YYYY-MM-DD",
-        help="Inclusive end date (required)",
+        help="Inclusive end date, a UTC day (required)",
     )
     rt = sub.add_parser(
         "retry",
@@ -1392,7 +1458,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     au.add_argument(
         "--window",
-        type=int,
+        type=_positive_int,
         default=90,
         metavar="DAYS",
         help="Audit window in days back from today (default: 90)",
@@ -1440,17 +1506,19 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sch.add_argument(
         "--time",
+        type=_hh_mm,
         metavar="HH:MM",
         help="Override primary_time for this install (e.g. 07:00)",
     )
     sch.add_argument(
         "--retries",
+        type=_hh_mm_list,
         metavar="HH:MM,...",
         help="Override retry_times (comma-separated, e.g. 10:00,20:00)",
     )
     sch.add_argument(
         "--tail",
-        type=int,
+        type=_positive_int,
         default=50,
         help="Number of log lines to show for 'logs' action (default: 50)",
     )

@@ -285,15 +285,21 @@ class TestValidateScheduleSection:
 
 
 class TestValidateCredentialsScheduleIntegration:
-    def test_schedule_disabled_skips_schedule_validation(self) -> None:
+    def test_schedule_disabled_skips_only_the_certificate_check(self) -> None:
+        # Every run reads the timezone, times and limits whether or not
+        # schedule.enabled is set, so they are checked regardless. Only the
+        # certificate files are an unattended-run requirement.
         creds = {
             "betfair": {"username": "u", "password": "p", "app_key": "k"},
+            "paths": {"results_csv_dir": "/tmp/results"},
             "schedule": {"enabled": False, "timezone": "NotATimezone"},
         }
         result = validate_credentials(creds)
-        # Bad timezone should NOT surface since enabled=False
-        assert not any("timezone" in e for e in result.errors)
-        assert not any("timezone" in e for e in result.warnings)
+        assert any("timezone" in e for e in result.errors)
+        assert not any("certs_dir" in e for e in result.errors)
+
+        creds["schedule"] = {"enabled": False}
+        assert validate_credentials(creds).errors == []
 
     def test_validate_credentials_result_has_warnings_field(self) -> None:
         creds = {"betfair": {"username": "u", "password": "p", "app_key": "k"}}

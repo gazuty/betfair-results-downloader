@@ -88,3 +88,28 @@ def test_cli_dm_report_reads_the_status_file_beside_the_csv(tmp_path, capsys) ->
     assert "• *Total: net $12.50* (gross $12.50, commission $0.00 · n/a)" in out
     assert "• Tennis" not in out
     assert "• 1 market, $7.25 settled so far" in out
+
+
+def test_at_accepts_a_trailing_z_on_every_supported_python(tmp_path, capsys) -> None:
+    """
+    ``datetime.fromisoformat`` reads "Z" only from Python 3.11; on 3.10 the
+    spelling the feed itself uses was refused as an invalid --at. Both
+    spellings of the same instant must give the same report.
+    """
+    csv_path = tmp_path / "cleared_orders_cleaned.csv"
+    csv_path.write_text(
+        "betId,marketId,eventTypeId,profit,settledDate\n"
+        "1,1.100,7,12.5,2026-06-06T00:30:00Z\n",
+        encoding="utf-8",
+    )
+
+    assert (
+        main(["dm-report", "--csv", str(csv_path), "--at", "2026-06-06T11:00:00Z"]) == 0
+    )
+    with_z = capsys.readouterr().out
+    assert (
+        main(["dm-report", "--csv", str(csv_path), "--at", "2026-06-06T11:00:00+00:00"])
+        == 0
+    )
+    assert with_z == capsys.readouterr().out
+    assert "FAIL" not in with_z

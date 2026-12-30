@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -24,6 +23,10 @@ def credentials_pointer_path() -> Path:
     return secrets_dir() / "credentials.location.json"
 
 
+class CredentialsPointerError(ValueError):
+    """``secrets/credentials.location.json`` exists but cannot be used."""
+
+
 def _normalize_path(p: str) -> Path:
     path = Path(p).expanduser()
     # If user gives a relative path, treat it as relative to repo root
@@ -43,15 +46,26 @@ def get_credentials_path() -> Path:
     if not ptr.exists():
         return default
 
+    # A pointer that exists but cannot be read must not fall back to the repo
+    # default: that would quietly run the tool against a different
+    # credentials file from the one the user chose.
     try:
         # utf-8-sig safely handles UTF-8 BOM if present (Windows editors sometimes add this)
         data = json.loads(ptr.read_text(encoding="utf-8-sig"))
-        raw = str(data.get("path", "")).strip()
-        if not raw:
-            return default
-        return _normalize_path(raw)
-    except Exception:
+    except (OSError, ValueError) as exc:
+        raise CredentialsPointerError(
+            f"{ptr} cannot be read ({type(exc).__name__}: {exc}). Fix or delete "
+            f'it; it should contain {{"path": "/path/to/credentials.json"}}.'
+        ) from exc
+    if not isinstance(data, dict):
+        raise CredentialsPointerError(
+            f"{ptr} must contain an object like "
+            f'{{"path": "/path/to/credentials.json"}}.'
+        )
+    raw = str(data.get("path") or "").strip()
+    if not raw:
         return default
+    return _normalize_path(raw)
 
 
 def credentials_path() -> Path:
@@ -90,52 +104,34 @@ class CredentialValidation:
     warnings: list[str] = field(default_factory=list)
 
 
-_HH_MM_RE = re.compile(r"^\d{2}:\d{2}$")
-
-
 def _validate_schedule_section(
     creds: dict[str, Any],
 ) -> tuple[list[str], list[str]]:
     """
-    Validate the ``schedule`` block of credentials when ``schedule.enabled`` is true.
+    Validate the ``schedule`` block. Returns ``(errors, warnings)``.
 
-    Returns ``(errors, warnings)`` — errors are blocking; warnings are informational.
-    Returns two empty lists when ``schedule.enabled`` is false (no-op).
+    Types, times, the timezone and numeric limits are checked always: every
+    download reads them whether or not ``schedule.enabled`` is set. The
+    certificate files are checked only when ``schedule.enabled`` is true,
+    because only unattended runs need them.
     """
-    from .config import parse_schedule_config
+    from .config import (
+        ConfigError,
+        parse_hh_mm,
+        parse_schedule_config,
+        parse_user_settings,
+    )
 
-    schedule_cfg = parse_schedule_config(creds)
-    if not schedule_cfg.enabled:
-        return [], []
+    try:
+        schedule_cfg = parse_schedule_config(creds)
+    except ConfigError as exc:
+        return [str(exc)], []
 
     errors: list[str] = []
     warnings: list[str] = []
 
-    # --- betfair.certs_dir ---
-    certs_dir_raw = (get_nested(creds, "betfair.certs_dir") or "").strip()
-    if not certs_dir_raw:
-        errors.append("schedule.enabled=true requires betfair.certs_dir to be set")
-    else:
-        certs_path = Path(certs_dir_raw).expanduser()
-        if not certs_path.is_dir():
-            errors.append(
-                f"betfair.certs_dir does not exist or is not a directory: {certs_path}"
-            )
-        else:
-            from .scheduler.auth import CERT_FILENAME, KEY_FILENAME
-
-            missing = [
-                name
-                for name, p in [
-                    (CERT_FILENAME, certs_path / CERT_FILENAME),
-                    (KEY_FILENAME, certs_path / KEY_FILENAME),
-                ]
-                if not p.exists()
-            ]
-            if missing:
-                errors.append(
-                    f"betfair.certs_dir is missing cert file(s): {', '.join(missing)}"
-                )
+    if schedule_cfg.enabled:
+        errors.extend(_certificate_errors(creds))
 
     # --- timezone ---
     try:
@@ -147,25 +143,28 @@ def _validate_schedule_section(
             f"schedule.timezone is not a valid IANA timezone: {schedule_cfg.timezone!r}"
         )
 
-    # --- time formats ---
-    if not _HH_MM_RE.match(schedule_cfg.primary_time):
-        errors.append(
-            f"schedule.primary_time must be HH:MM, got: {schedule_cfg.primary_time!r}"
-        )
-    errors.extend(
-        f"schedule.retry_times entry must be HH:MM, got: {t!r}"
-        for t in schedule_cfg.retry_times
-        if not _HH_MM_RE.match(str(t))
-    )
+    # --- times of day ---
+    for label, value in [
+        ("schedule.primary_time", schedule_cfg.primary_time),
+        *(("schedule.retry_times entry", t) for t in schedule_cfg.retry_times),
+    ]:
+        try:
+            parse_hh_mm(value)
+        except ValueError:
+            errors.append(f"{label} must be a time as HH:MM, got: {value!r}")
 
     # --- numeric bounds ---
-    if schedule_cfg.max_backfill_days > 365:
+    # Zero or less is refused as well as too much: a look-back of no days
+    # makes every run an empty success, and a chunk of no days never advances.
+    if not 1 <= schedule_cfg.max_backfill_days <= 365:
         errors.append(
-            f"schedule.max_backfill_days must be <= 365, got: {schedule_cfg.max_backfill_days}"
+            f"schedule.max_backfill_days must be between 1 and 365, "
+            f"got: {schedule_cfg.max_backfill_days}"
         )
-    if schedule_cfg.chunk_days > 90:
+    if not 1 <= schedule_cfg.chunk_days <= 90:
         errors.append(
-            f"schedule.chunk_days must be <= 90, got: {schedule_cfg.chunk_days}"
+            f"schedule.chunk_days must be between 1 and 90, "
+            f"got: {schedule_cfg.chunk_days}"
         )
     if schedule_cfg.min_overlap_hours < 0:
         errors.append(
@@ -173,19 +172,104 @@ def _validate_schedule_section(
         )
 
     # --- Azure publish warnings (not errors) ---
+    try:
+        user = parse_user_settings(creds)
+    except ConfigError:
+        # Reported by the user section's own validation.
+        return errors, warnings
     if schedule_cfg.allow_azure_publish:
-        enable_azure = bool(get_nested(creds, "user.enable_azure_sql", False))
-        dry_run = bool(get_nested(creds, "user.dry_run", True))
-        if not enable_azure:
+        skipped = "Azure publish will be skipped"
+        if not user.enable_azure_sql:
             warnings.append(
                 "schedule.allow_azure_publish=true but user.enable_azure_sql=false "
-                "— Azure publish will be skipped"
+                f"— {skipped}"
             )
-        if dry_run:
+        if user.dry_run:
             warnings.append(
-                "schedule.allow_azure_publish=true but user.dry_run=true "
-                "— Azure publish will be skipped"
+                f"schedule.allow_azure_publish=true but user.dry_run=true — {skipped}"
             )
+
+    return errors, warnings
+
+
+def _certificate_errors(creds: dict[str, Any]) -> list[str]:
+    """Problems with ``betfair.certs_dir``, which unattended logins need."""
+    certs_dir_raw = str(get_nested(creds, "betfair.certs_dir") or "").strip()
+    if not certs_dir_raw:
+        return ["schedule.enabled=true requires betfair.certs_dir to be set"]
+    certs_path = Path(certs_dir_raw).expanduser()
+    if not certs_path.is_dir():
+        return [f"betfair.certs_dir does not exist or is not a directory: {certs_path}"]
+
+    from .scheduler.auth import CERT_FILENAME, KEY_FILENAME
+
+    missing = [
+        name
+        for name in (CERT_FILENAME, KEY_FILENAME)
+        if not (certs_path / name).exists()
+    ]
+    if missing:
+        return [f"betfair.certs_dir is missing cert file(s): {', '.join(missing)}"]
+    return []
+
+
+def _validate_user_section(
+    creds: dict[str, Any],
+) -> tuple[list[str], list[str]]:
+    """
+    Validate the ``user`` switches and limits, and what Azure needs when on.
+
+    Returns ``(errors, warnings)``.
+    """
+    from .config import ConfigError, parse_schedule_config, parse_user_settings
+
+    try:
+        user = parse_user_settings(creds)
+    except ConfigError as exc:
+        return [str(exc)], []
+
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    if user.snapshot_retention_days < 1:
+        errors.append(
+            f"user.snapshot_retention_days must be 1 or more, "
+            f"got: {user.snapshot_retention_days}"
+        )
+    if user.canonical_archive_months < 1:
+        errors.append(
+            f"user.canonical_archive_months must be 1 or more, "
+            f"got: {user.canonical_archive_months}"
+        )
+
+    if user.enable_azure_sql:
+        errors.extend(
+            f"Missing azure_sql.{key} (Azure enabled)"
+            for key in ("server", "database", "username", "password")
+            if not get_nested(creds, f"azure_sql.{key}")
+        )
+        # driver is optional; a default is provided.
+
+    try:
+        schedule_cfg = parse_schedule_config(creds)
+    except ConfigError:
+        # Reported by the schedule section's own validation.
+        return errors, warnings
+
+    has_db_user_id = bool(str(get_nested(creds, "user.db_user_id") or "").strip())
+    publish_gates_open = (
+        user.enable_azure_sql
+        and not user.dry_run
+        and schedule_cfg.publish_to_azure
+        and schedule_cfg.allow_azure_publish
+    )
+    if publish_gates_open and not has_db_user_id:
+        # Every published row is filed under this id. Without it the publish
+        # is refused at the last step, after the download; say so up front.
+        errors.append(
+            "Missing user.db_user_id (required to publish to Azure; "
+            "user.user_id is not used for publishing)"
+        )
 
     return errors, warnings
 
@@ -194,8 +278,8 @@ def validate_credentials(creds: dict[str, Any]) -> CredentialValidation:
     """
     Validate a credentials dict, collecting all errors before returning.
 
-    Includes schedule-section validation when ``schedule.enabled`` is true;
-    skips it entirely (zero behaviour change) when ``schedule.enabled`` is false.
+    Keys this tool does not know are ignored, so a file written for an
+    earlier version keeps working.
     """
     errors: list[str] = []
     warnings: list[str] = []
@@ -208,18 +292,9 @@ def validate_credentials(creds: dict[str, Any]) -> CredentialValidation:
     if not get_nested(creds, "betfair.app_key"):
         errors.append("Missing betfair.app_key")
 
-    # Azure: only required if enable_azure_sql is true
-    enable_azure = bool(get_nested(creds, "user.enable_azure_sql", False))
-    if enable_azure:
-        if not get_nested(creds, "azure_sql.server"):
-            errors.append("Missing azure_sql.server (Azure enabled)")
-        if not get_nested(creds, "azure_sql.database"):
-            errors.append("Missing azure_sql.database (Azure enabled)")
-        if not get_nested(creds, "azure_sql.username"):
-            errors.append("Missing azure_sql.username (Azure enabled)")
-        if not get_nested(creds, "azure_sql.password"):
-            errors.append("Missing azure_sql.password (Azure enabled)")
-        # driver is optional; we'll provide a default
+    user_errors, user_warnings = _validate_user_section(creds)
+    errors.extend(user_errors)
+    warnings.extend(user_warnings)
 
     # Results directory: required since H4 removed the OneDrive-guessing
     # fallback. Rejecting it here gives download commands their documented
@@ -274,7 +349,6 @@ def validate_credentials(creds: dict[str, Any]) -> CredentialValidation:
                             f"number of copies, zero or more"
                         )
 
-    # Schedule validation (no-op when schedule.enabled=false)
     sched_errors, sched_warnings = _validate_schedule_section(creds)
     errors.extend(sched_errors)
     warnings.extend(sched_warnings)

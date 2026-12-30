@@ -194,7 +194,11 @@ def test_a_failed_login_and_a_busy_lock_ask(tmp_path) -> None:
 def _scheduled(tmp_path, result: RunResult, state_written: bool = True) -> dict:
     """run_scheduled around a canned pipeline result; returns the history record."""
     history: list[dict] = []
-    creds = {"paths": {"results_csv_dir": str(tmp_path)}, "azure_sql": {"server": "x"}}
+    creds = {
+        "paths": {"results_csv_dir": str(tmp_path)},
+        "user": {"enable_azure_sql": True},
+        "azure_sql": {"server": "x"},
+    }
     with (
         patch.object(runner, "_run_pipeline", return_value=result),
         patch.object(runner, "_preflight_disk", return_value=(True, None)),

@@ -718,7 +718,7 @@ Full annotated `credentials.json` schema. Fields marked **required** are mandato
 | Field | Type | Default | Required | Notes |
 |---|---|---|---|---|
 | `user_id` | string | `"YourUserName"` | ✅ | Display name used in logs |
-| `db_user_id` | string | *(falls back to `user_id`)* | Only if publishing to Azure | Explicit UserID key for the `MarketResults` table |
+| `db_user_id` | string | `""` | Only if publishing to Azure | UserID key for the `MarketResults` table. Publishing is refused without it; `user_id` is not used in its place |
 | `enable_azure_sql` | bool | `false` | ✅ | Master toggle for Azure publishing |
 | `dry_run` | bool | `true` | ✅ | Second safety gate — must be `false` to actually write to DB |
 | `snapshot_retention_days` | integer | `14` | Optional | Number of dated snapshot files to keep; older snapshots are deleted after each run. Set to `0` to disable pruning |
@@ -744,11 +744,11 @@ Full annotated `credentials.json` schema. Fields marked **required** are mandato
 
 ### `schedule` (optional — for scheduled automatic downloads)
 
-When `schedule.enabled` is `false` (default), this entire block is ignored and all schedule validation is skipped.
+The times, limits and flags in this block are read by every `run` and `backfill`, and are checked whether or not `schedule.enabled` is set. `schedule.enabled` adds one check: that the certificate files unattended logins need are in `betfair.certs_dir`.
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `enabled` | bool | `false` | Master toggle — must be `true` to activate scheduled runs |
+| `enabled` | bool | `false` | Set `true` once the certificate is in place, so a missing certificate file is reported before a run starts. It does not start or stop scheduled runs; `betfair-results schedule install` and `uninstall` do that |
 | `timezone` | string | `"Australia/Sydney"` | IANA timezone for scheduler-local day semantics and time interpretation (e.g. `"America/New_York"`) |
 | `primary_time` | string | `"06:00"` | Primary daily run time, `HH:MM` format (local time in `timezone`) |
 | `retry_times` | string[] | `["09:00", "19:00", "23:00"]` | Additional daily windows if primary run was missed or failed |
@@ -758,7 +758,6 @@ When `schedule.enabled` is `false` (default), this entire block is ignored and a
 | `chunk_days` | int | `30` | Betfair API window size in days; must be ≤ 90 |
 | `min_overlap_hours` | int | `2` | Hours to rewind before the last confirmed settled timestamp for safety overlap |
 | `log_dir` | string | `""` | Directory for `run_history.jsonl`, `last_success_local_*.marker`, and `last_success_utc_*.marker` files (defaults to `outputs/` when empty) |
-| `history_file` | string | `""` | Override path for `run_history.jsonl` (derived from `log_dir` when empty) |
 
 ### `azure_sql` (required only if `user.enable_azure_sql = true`)
 
