@@ -137,11 +137,11 @@ def test_a_missing_canonical_says_so(tmp_path: Path) -> None:
 
 
 def _audit(monkeypatch, tmp_path: Path, argv: list[str]) -> int:
-    from betfair_results_downloader.__main__ import main
+    from betfair_results_downloader.cli import main
     from betfair_results_downloader.config import ScheduleConfig
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda validate=False: (
             {"paths": {"results_csv_dir": str(tmp_path)}},
             ScheduleConfig(),

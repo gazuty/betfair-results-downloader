@@ -55,11 +55,6 @@ def _max_settled_datetime_from_csv(results_dir: Path) -> datetime | None:
         return None
 
 
-def _max_settled_date_from_csv(results_dir: Path) -> date | None:
-    latest = _max_settled_datetime_from_csv(results_dir)
-    return latest.date() if latest is not None else None
-
-
 def compute_backfill_window(
     creds: dict[str, Any],
     schedule_cfg: ScheduleConfig,

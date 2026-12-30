@@ -79,7 +79,7 @@ def clean_and_remove_duplicates(
 
     Args:
         df: DataFrame to deduplicate
-        status_cb: Optional callback for status messages (warnings visible in GUI)
+        status_cb: Optional callback for status messages (warnings)
 
     Returns:
         The deduplicated frame.
@@ -196,7 +196,7 @@ def update_csv_with_new_data(
     Args:
         existing_csv_path: Path to canonical CSV
         new_data_df: New data to add
-        status_cb: Optional callback for status messages (warnings visible in GUI)
+        status_cb: Optional callback for status messages (warnings)
 
     Returns:
         (path, combined) -- the frame is returned so callers do not have to

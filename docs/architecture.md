@@ -14,7 +14,7 @@
 8. Rebuild the results feed. On failure the previous feed is kept.
 9. Back up to every configured target. A failure is a warning.
 10. Optionally publish to Azure SQL. A failed publish records the run as `partial`.
-11. On success, update the schedule state, write audit markers and append to `run_history.jsonl`. Failed runs are recorded there too.
+11. On success, update the schedule state and append to `run_history.jsonl`. Failed runs are recorded there too.
 
 ## Features
 
@@ -35,7 +35,18 @@
 
 ```
 src/betfair_results_downloader/
-  __main__.py             # CLI entry point: every `betfair-results` command
+  __main__.py             # `python -m betfair_results_downloader`; hands over to cli
+  cli/
+    __init__.py           # main(): parses the arguments and calls the command's handler
+    parser.py             # Every command and flag
+    context.py            # Shared by all commands: credentials loading, logging, argument types
+    notify.py             # Slack delivery for alerts and reports
+    auth.py               # auth-test
+    run.py                # run, retry
+    download.py           # backfill, backfill-commission, racecard, seed-venues
+    data.py               # backup, export-market-results, audit
+    report.py             # dm-report
+    schedule.py           # schedule
   config.py               # Typed, strict readers for credentials.json settings
   secrets.py              # Credentials file resolver and validator
   paths.py                # Results and backup directory resolution (fail-loud, no guessing)
@@ -62,7 +73,7 @@ src/betfair_results_downloader/
     gap_detector.py       # compute_backfill_window(): Azure checkpoint, CSV fallback, cold start
     runner.py             # run_scheduled() / run_backfill(): the pipeline and its step order
     retry.py              # Hourly retries after a run that did not deliver
-    state.py              # ScheduleState read/upsert, JSONL run history, success markers
+    state.py              # ScheduleState read/upsert, JSONL run history
     time_semantics.py     # Scheduler-local vs UTC "today" resolution
     installers/
       launchd.py          # macOS LaunchAgent plists (run, retry, racecard)
@@ -79,7 +90,7 @@ secrets/
   credentials.template.json   # committed seed template
   credentials.json            # git-ignored; copy from the template
   credentials.location.json   # git-ignored; optional pointer to an external credentials file
-outputs/                  # Scheduler artifacts: run_history.jsonl, success markers, launchd logs (git-ignored)
+outputs/                  # Scheduler artifacts: run_history.jsonl, launchd logs (git-ignored)
 ```
 
 Data files (canonical CSV, snapshots, archives, and the `.cache/` enrichment and

@@ -16,7 +16,8 @@ from typing import Any
 import pytest
 
 from betfair_results_downloader import secrets
-from betfair_results_downloader.__main__ import _mask, main
+from betfair_results_downloader.cli import main
+from betfair_results_downloader.cli.context import mask
 from betfair_results_downloader.config import (
     ConfigError,
     ScheduleConfig,
@@ -403,7 +404,7 @@ def _backfill_returning(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, result: RunResult
 ) -> int:
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda validate=False: (_valid(tmp_path), ScheduleConfig()),
     )
     monkeypatch.setattr(
@@ -480,10 +481,10 @@ def test_backfill_help_says_the_dates_are_utc_days(
 
 
 def test_mask_shows_two_characters_at_most() -> None:
-    assert _mask(None) == "<empty>"
-    assert _mask("") == "<empty>"
-    assert _mask("abc") == "<set, 3 characters>"
-    masked = _mask("an-app-key-1234")
+    assert mask(None) == "<empty>"
+    assert mask("") == "<empty>"
+    assert mask("abc") == "<set, 3 characters>"
+    masked = mask("an-app-key-1234")
     assert masked == "an… (15 characters)"
     assert "1234" not in masked
 

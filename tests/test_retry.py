@@ -14,8 +14,9 @@ from unittest.mock import patch
 
 import pytest
 
-from betfair_results_downloader import __main__ as cli
-from betfair_results_downloader.__main__ import main
+from betfair_results_downloader.cli import context as cli_context
+from betfair_results_downloader.cli import main
+from betfair_results_downloader.cli import notify as cli_notify
 from betfair_results_downloader.config import ScheduleConfig
 from betfair_results_downloader.run_lock import pipeline_lock
 from betfair_results_downloader.scheduler import runner
@@ -138,9 +139,7 @@ def _quiet_pipeline(tmp_path, *patches) -> RunResult:
         patch.object(runner, "build_api_client"),
         patch(
             "betfair_results_downloader.downloader_core.fetch_cleared_orders_df_range",
-            return_value=DownloadResult(
-                attempted=True, rows_downloaded=0, message="none"
-            ),
+            return_value=DownloadResult(rows_downloaded=0, message="none"),
         ),
         patches[0],
         patches[1],
@@ -206,7 +205,6 @@ def _scheduled(tmp_path, result: RunResult, state_written: bool = True) -> dict:
             runner, "compute_backfill_window", return_value=(FROM_DT, TO_DT, "gap")
         ),
         patch.object(runner, "upsert_schedule_state", return_value=state_written),
-        patch.object(runner, "write_today_success_marker"),
         patch.object(
             runner, "append_run_history", side_effect=lambda _d, r: history.append(r)
         ),
@@ -290,7 +288,7 @@ def test_a_step_failure_is_short_in_the_message_and_whole_in_the_log(
 def posted(monkeypatch) -> list[str]:
     sent: list[str] = []
     monkeypatch.setattr(
-        cli, "_post_to_slack", lambda text, creds=None: sent.append(text) or 0
+        cli_notify, "post_to_slack", lambda text, creds=None: sent.append(text) or 0
     )
     return sent
 
@@ -302,8 +300,8 @@ def creds_ok(monkeypatch, tmp_path) -> Path:
         "schedule": {"log_dir": str(tmp_path)},
     }
     monkeypatch.setattr(
-        cli,
-        "_load_creds_and_schedule",
+        cli_context,
+        "load_creds_and_schedule",
         lambda *a, **k: (creds, ScheduleConfig(log_dir=str(tmp_path))),
     )
     monkeypatch.setattr(sys.modules[__name__], "_LOG_DIR", tmp_path)
@@ -506,7 +504,7 @@ def test_retry_with_unloadable_credentials_exits_2_without_posting(
         print("FAIL: credentials file not found")
         raise SystemExit(2)
 
-    monkeypatch.setattr(cli, "_load_creds_and_schedule", refuse)
+    monkeypatch.setattr(cli_context, "load_creds_and_schedule", refuse)
     with pytest.raises(SystemExit) as stopped:
         main(["retry"])
     assert stopped.value.code == 2 and posted == []
@@ -527,8 +525,8 @@ def _blocked_log_dir(monkeypatch, tmp_path: Path, creds: dict) -> Path:
     blocked = tmp_path / "logs"
     blocked.write_text("not a directory")
     monkeypatch.setattr(
-        cli,
-        "_load_creds_and_schedule",
+        cli_context,
+        "load_creds_and_schedule",
         lambda *a, **k: (creds, ScheduleConfig(log_dir=str(blocked))),
     )
     return blocked
@@ -581,8 +579,8 @@ def _real_retry(monkeypatch, log_dir: Path, results: Path, **patches):
     """main(["retry"]) through the real run_scheduled, with its outside world stubbed."""
     creds = {"paths": {"results_csv_dir": str(results)}}
     monkeypatch.setattr(
-        cli,
-        "_load_creds_and_schedule",
+        cli_context,
+        "load_creds_and_schedule",
         lambda *a, **k: (creds, ScheduleConfig(log_dir=str(log_dir))),
     )
     pipeline = patches.pop(
@@ -599,7 +597,6 @@ def _real_retry(monkeypatch, log_dir: Path, results: Path, **patches):
         patch.object(runner, "_preflight_disk", return_value=(True, None)),
         patch.object(runner, "compute_backfill_window", side_effect=compute_window),
         patch.object(runner, "upsert_schedule_state", return_value=False),
-        patch.object(runner, "write_today_success_marker"),
         patch.object(runner, "_run_pipeline", return_value=pipeline) as ran,
     ):
         code = main(["retry"])
@@ -779,8 +776,8 @@ def test_a_retry_with_an_unresolvable_results_directory_still_claims_first(
     (tmp_path / "logs").mkdir()
     log_dir = _history(tmp_path / "logs", [{"kind": "scheduled", **FAILED}])
     monkeypatch.setattr(
-        cli,
-        "_load_creds_and_schedule",
+        cli_context,
+        "load_creds_and_schedule",
         lambda *a, **k: ({"paths": {}}, ScheduleConfig(log_dir=str(log_dir))),
     )
 
@@ -937,7 +934,6 @@ def test_a_scheduled_run_computes_its_window_after_it_has_the_lock(tmp_path) -> 
         patch.object(runner, "_preflight_disk", side_effect=preflight),
         patch.object(runner, "compute_backfill_window", side_effect=window),
         patch.object(runner, "upsert_schedule_state", return_value=False),
-        patch.object(runner, "write_today_success_marker"),
         patch.object(runner, "_run_pipeline", return_value=done),
     ):
         runner.run_scheduled(
@@ -961,8 +957,8 @@ def test_a_retry_that_is_no_longer_due_records_no_disk_failure(
     _stale_first_look(monkeypatch)
     creds = {"paths": {"results_csv_dir": str(tmp_path / "results")}}
     monkeypatch.setattr(
-        cli,
-        "_load_creds_and_schedule",
+        cli_context,
+        "load_creds_and_schedule",
         lambda *a, **k: (creds, ScheduleConfig(log_dir=str(log_dir))),
     )
     with patch.object(
@@ -982,8 +978,8 @@ def test_a_retry_refused_for_disk_space_is_one_counted_attempt(
     log_dir = _history(tmp_path / "logs", [{"kind": "scheduled", **FAILED}])
     creds = {"paths": {"results_csv_dir": str(tmp_path / "results")}}
     monkeypatch.setattr(
-        cli,
-        "_load_creds_and_schedule",
+        cli_context,
+        "load_creds_and_schedule",
         lambda *a, **k: (creds, ScheduleConfig(log_dir=str(log_dir))),
     )
     with patch.object(
@@ -1019,7 +1015,6 @@ def test_a_scheduled_run_keeps_the_lock_until_its_result_is_recorded(tmp_path) -
             runner, "compute_backfill_window", return_value=(FROM_DT, TO_DT, "gap")
         ),
         patch.object(runner, "upsert_schedule_state", return_value=False),
-        patch.object(runner, "write_today_success_marker"),
         patch.object(runner, "_run_pipeline", return_value=done) as ran,
         patch.object(runner, "append_run_history", side_effect=append),
     ):
@@ -1103,8 +1098,8 @@ def test_a_retry_stands_down_while_another_command_holds_the_lock(
     _history(creds_ok, [FAILED])
     creds = {"paths": {"results_csv_dir": str(creds_ok)}}
     monkeypatch.setattr(
-        cli,
-        "_load_creds_and_schedule",
+        cli_context,
+        "load_creds_and_schedule",
         lambda *a, **k: (creds, ScheduleConfig(log_dir=str(creds_ok))),
     )
     with (
@@ -1147,7 +1142,7 @@ def test_a_run_that_cannot_load_its_configuration_is_recorded_for_the_retry(
         print("FAIL: could not parse credentials.json: OSError: [Errno 11]")
         raise SystemExit(2)
 
-    monkeypatch.setattr(cli, "_load_creds_and_schedule", refuse)
+    monkeypatch.setattr(cli_context, "load_creds_and_schedule", refuse)
     monkeypatch.setattr(runner, "_resolve_repo_root", lambda: tmp_path)
     with pytest.raises(SystemExit):
         main(["run"])

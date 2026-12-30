@@ -51,7 +51,6 @@ For `Australia/Sydney`, this means all four scheduled runs can perform real down
 
 State and logs therefore expose both day-level and timestamp-level perspectives:
 - Azure ScheduleState stores `LastCoveredDateUtc`, `LastCoveredDateLocal`, `LastCoveredTimezone`, and `LastConfirmedSettledAtUtc`
-- local marker files still store both `last_success_local_YYYY-MM-DD.marker` and `last_success_utc_YYYY-MM-DD.marker` for audit visibility
 - `run_history.jsonl` records `today_local`, `today_utc`, `schedule_timezone`, `from_dt_utc`, `to_dt_utc`, and `last_confirmed_settled_at_utc`
 
 For an existing Azure `ScheduleState` table, run the schema upgrade if the table was created by an earlier version:
@@ -83,7 +82,7 @@ another platform is ever needed.
 - **Plist location:** `~/Library/LaunchAgents/com.betfair.results.scheduler.plist`, with `com.betfair.results.retry.plist` and `com.betfair.results.racecard.plist` beside it when those jobs are installed
 - **Loaded agent:** `launchctl list | grep com.betfair.results`
 - **Logs:** `launchd.out.log` and `launchd.err.log`, `racecard.*.log` and `retry.*.log`, in `outputs/` under the repo root or in `schedule.log_dir` when set
-- **On sleep/wake:** launchd will run missed jobs when the machine wakes. Later runs are not suppressed by the local success marker, so each wake-triggered scheduled invocation can still perform an incremental catch-up download.
+- **On sleep/wake:** launchd will run missed jobs when the machine wakes. A run that succeeded earlier in the day does not suppress later ones, so each wake-triggered scheduled invocation can still perform an incremental catch-up download.
 - **When to re-install:** after changing `primary_time`, `retry_times` or `log_dir`, or after moving the repo or its Python environment. Run `schedule install` again (it replaces the loaded job), then `schedule install-retry` if you use it. After a `log_dir`, repo or Python change also run `schedule install-racecard` if you use it. Other changes to `credentials.json` are picked up by the next run.
 
 ## Gap Detection Logic

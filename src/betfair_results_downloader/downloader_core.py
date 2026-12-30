@@ -61,7 +61,6 @@ def resolve_enrichment_cache_dir(results_csv_dir: Path) -> Path:
 
 @dataclass
 class DownloadResult:
-    attempted: bool
     rows_downloaded: int
     message: str
     df_co: pd.DataFrame | None = None
@@ -71,7 +70,6 @@ class DownloadResult:
 
 @dataclass
 class EnrichResult:
-    attempted: bool
     markets_requested: int
     markets_returned: int
     message: str
@@ -370,11 +368,10 @@ def _normalize_cleared_orders_df(df_co: pd.DataFrame) -> pd.DataFrame:
 
 def fetch_cleared_orders_df_range(
     *,
-    betfair: dict[str, Any],
+    api_client: betfairlightweight.APIClient,
     from_date: DateLike,
     to_date: DateLike,
     chunk_days: int = 30,
-    api_client: betfairlightweight.APIClient | None = None,
     page_size: int = 200,
     status_cb: Callable[[str], None] | None = None,
 ) -> DownloadResult:
@@ -384,9 +381,10 @@ def fetch_cleared_orders_df_range(
 
     Parameters
     ----------
-    betfair:
-        Betfair credentials dict (``username``/``password``/``app_key``, and
-        optionally ``certs_dir``). Only consulted if ``api_client`` is ``None``.
+    api_client:
+        A logged-in ``betfairlightweight.APIClient`` (from
+        ``scheduler.auth.build_api_client``). The caller owns the session:
+        this function never logs in or out.
     from_date, to_date:
         Inclusive range. ``date`` inputs expand to full-day UTC (``to_date``
         becomes an exclusive bound at midnight of the following day, so the
@@ -396,38 +394,18 @@ def fetch_cleared_orders_df_range(
         Max calendar days per API call (default 30). Betfair's
         ``listClearedOrders`` settledDateRange becomes increasingly timeout-prone
         on wider windows; 30 is a conservative default.
-    api_client:
-        Optional pre-authenticated ``betfairlightweight.APIClient``. When
-        provided (e.g. from ``scheduler.auth.build_api_client``), the caller
-        owns it and we will NOT log it out. When ``None``, this function falls
-        back to ``login_interactive()`` to preserve legacy GUI behaviour and
-        logs out its own client at the end.
     page_size:
-        Records per ``listClearedOrders`` page (default 200, matches legacy).
+        Records per ``listClearedOrders`` page (default 200).
     status_cb:
         Optional progress callback invoked with short human-readable strings,
-        once per chunk. Not called by the legacy ``fetch_cleared_orders_df``
-        delegator (kept silent there for backward compatibility).
+        once per chunk.
     """
-    username = (betfair.get("username") or "").strip()
-    password = betfair.get("password") or ""
-    app_key = (betfair.get("app_key") or "").strip()
-
-    if api_client is None and not (username and password and app_key):
-        return DownloadResult(
-            attempted=False,
-            rows_downloaded=0,
-            message="Betfair credentials missing (username/password/app_key).",
-            df_co=None,
-        )
-
     from_dt = _to_utc_datetime(from_date, end_of_day=False)
     to_dt = _to_utc_datetime(to_date, end_of_day=True)
 
     if from_dt >= to_dt:
         empty = _normalize_cleared_orders_df(pd.DataFrame())
         return DownloadResult(
-            attempted=True,
             rows_downloaded=0,
             message=f"Empty date range: {from_dt.date()} >= {to_dt.date()}.",
             df_co=empty,
@@ -435,79 +413,57 @@ def fetch_cleared_orders_df_range(
 
     chunks = _build_datetime_chunks(from_dt, to_dt, chunk_days)
 
-    # Auth: reuse caller-provided client (scheduler path) or build+login one
-    # ourselves using the legacy interactive flow (GUI/CLI path).
-    owns_client = False
-    trading: betfairlightweight.APIClient
-    if api_client is not None:
-        trading = api_client
-    else:
-        trading = betfairlightweight.APIClient(
-            username=username,
-            password=password,
-            app_key=app_key,
-        )
-        trading.login_interactive()
-        owns_client = True
-
     all_rows: list[dict[str, Any]] = []
-    try:
-        total_chunks = len(chunks)
-        for idx, (c_from, c_to) in enumerate(chunks, start=1):
-            if status_cb and total_chunks > 1:
-                with contextlib.suppress(Exception):
-                    status_cb(
-                        f"Download chunk {idx}/{total_chunks}: "
-                        f"{c_from.strftime('%Y-%m-%d %H:%M')} -> {c_to.strftime('%Y-%m-%d %H:%M')} (exclusive)"
-                    )
-
-            settled_range = betfairlightweight.filters.time_range(
-                from_=c_from.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                to=c_to.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            )
-
-            indexrecord = 0
-            # Betfair says whether more pages exist; asking for one page past
-            # the end just to receive an empty list wastes a round-trip per
-            # chunk, and an API that clamped from_record instead of returning
-            # empty would loop a launchd job forever. Cap iterations so no
-            # response shape can spin unattended.
-            max_pages = 10_000
-            for _page in range(max_pages):
-                cleared_orders = _call_list_cleared_orders(
-                    trading=trading,
-                    settled_range=settled_range,
-                    from_record=indexrecord,
-                    record_count=page_size,
-                )
-                data = json.loads(cleared_orders.json())
-                batch = data.get("clearedOrders", []) or []
-                if not batch:
-                    break
-                all_rows.extend(_extract_item_description_fields(row) for row in batch)
-                indexrecord += page_size
-                # Honour an explicit "no more pages"; an absent key falls back
-                # to the legacy paginate-until-empty behaviour rather than
-                # guessing, so a response missing the field cannot truncate a
-                # download.
-                if data.get("moreAvailable") is False:
-                    break
-            else:
-                raise RuntimeError(
-                    f"Cleared-orders pagination exceeded {max_pages:,} pages for "
-                    f"one chunk; aborting rather than looping unattended."
-                )
-    finally:
-        if owns_client:
+    total_chunks = len(chunks)
+    for idx, (c_from, c_to) in enumerate(chunks, start=1):
+        if status_cb and total_chunks > 1:
             with contextlib.suppress(Exception):
-                trading.logout()
+                status_cb(
+                    f"Download chunk {idx}/{total_chunks}: "
+                    f"{c_from.strftime('%Y-%m-%d %H:%M')} -> {c_to.strftime('%Y-%m-%d %H:%M')} (exclusive)"
+                )
+
+        settled_range = betfairlightweight.filters.time_range(
+            from_=c_from.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            to=c_to.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+
+        indexrecord = 0
+        # Betfair says whether more pages exist; asking for one page past
+        # the end just to receive an empty list wastes a round-trip per
+        # chunk, and an API that clamped from_record instead of returning
+        # empty would loop a launchd job forever. Cap iterations so no
+        # response shape can spin unattended.
+        max_pages = 10_000
+        for _page in range(max_pages):
+            cleared_orders = _call_list_cleared_orders(
+                trading=api_client,
+                settled_range=settled_range,
+                from_record=indexrecord,
+                record_count=page_size,
+            )
+            data = json.loads(cleared_orders.json())
+            batch = data.get("clearedOrders", []) or []
+            if not batch:
+                break
+            all_rows.extend(_extract_item_description_fields(row) for row in batch)
+            indexrecord += page_size
+            # Honour an explicit "no more pages"; an absent key falls back
+            # to paginating until an empty page rather than guessing, so a
+            # response missing the field cannot truncate a download.
+            if data.get("moreAvailable") is False:
+                break
+        else:
+            raise RuntimeError(
+                f"Cleared-orders pagination exceeded {max_pages:,} pages for "
+                f"one chunk; aborting rather than looping unattended."
+            )
 
     df_co = _normalize_cleared_orders_df(pd.DataFrame(all_rows))
 
     # to_dt is an exclusive bound; show the last covered instant's date.
     to_display = (to_dt - timedelta(microseconds=1)).date()
     return DownloadResult(
-        attempted=True,
         rows_downloaded=len(df_co),
         message=(
             f"Downloaded cleared orders: {len(df_co):,} rows "
@@ -584,14 +540,13 @@ def coalesce_catalogue_columns(
 def enrich_with_market_catalogue(
     *,
     df_co: pd.DataFrame,
-    betfair: dict[str, Any],
+    api_client: betfairlightweight.APIClient,
     cache_dir: Path,
     enable: bool = True,
     use_cache: bool = True,
     batch_size: int = 50,
     sleep_seconds: float = 0.20,
     status_cb: Callable[[str], None] | None = None,
-    api_client: betfairlightweight.APIClient | None = None,
 ) -> tuple[pd.DataFrame, EnrichResult]:
     """
     Enrich cleared orders with market catalogue metadata:
@@ -602,6 +557,9 @@ def enrich_with_market_catalogue(
     A mid-fetch API failure does not raise: rows fetched before the failure
     are still written to the cache and merged, and the failure is reported in
     the returned :class:`EnrichResult` message.
+
+    ``api_client`` is the caller's logged-in session; it is never logged out
+    here.
     """
 
     def say(msg: str) -> None:
@@ -611,7 +569,6 @@ def enrich_with_market_catalogue(
 
     if (not enable) or df_co is None or df_co.empty:
         return df_co, EnrichResult(
-            attempted=True,
             markets_requested=0,
             markets_returned=0,
             message="Enrichment skipped (disabled or empty df).",
@@ -619,33 +576,6 @@ def enrich_with_market_catalogue(
             use_cache=use_cache,
             batch_size=batch_size,
         )
-
-    username = (betfair.get("username") or "").strip()
-    password = betfair.get("password") or ""
-    app_key = (betfair.get("app_key") or "").strip()
-
-    if api_client is None and (not username or not password or not app_key):
-        return df_co, EnrichResult(
-            attempted=False,
-            markets_requested=0,
-            markets_returned=0,
-            message="Enrichment skipped (Betfair creds missing).",
-            unique_market_ids=int(df_co["marketId"].nunique())
-            if "marketId" in df_co.columns
-            else 0,
-            use_cache=use_cache,
-            batch_size=batch_size,
-        )
-
-    # Reuse caller-provided session (scheduler path; eliminates double-login)
-    # or fall back to the legacy interactive login (GUI path, unchanged).
-    if api_client is not None:
-        trading = api_client
-    else:
-        trading = betfairlightweight.APIClient(
-            username=username, password=password, app_key=app_key
-        )
-        trading.login_interactive()
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_path = cache_dir / "market_catalogue_event_cache.csv"
@@ -697,7 +627,7 @@ def enrich_with_market_catalogue(
                 )
             time.sleep(sleep_seconds)
 
-            cats = _call_list_market_catalogue(trading=trading, market_ids=batch)
+            cats = _call_list_market_catalogue(trading=api_client, market_ids=batch)
             returned_total += len(cats)
 
             fetched_rows.extend(_catalogue_row(cat) for cat in cats)
@@ -755,7 +685,6 @@ def enrich_with_market_catalogue(
             msg += f" WARNING: catalogue fetch aborted early ({fetch_error})."
 
         return df_out, EnrichResult(
-            attempted=True,
             markets_requested=len(missing_market_ids),
             markets_returned=returned_total,
             message=msg,
@@ -774,7 +703,6 @@ def enrich_with_market_catalogue(
     if fetch_error:
         no_rows_msg += f" WARNING: catalogue fetch aborted early ({fetch_error})."
     return df_work, EnrichResult(
-        attempted=True,
         markets_requested=len(missing_market_ids),
         markets_returned=returned_total,
         message=no_rows_msg,

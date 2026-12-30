@@ -29,7 +29,6 @@ from .state import (
     append_run_history,
     azure_state_enabled,
     upsert_schedule_state,
-    write_today_success_marker,
 )
 from .time_semantics import get_scheduler_now
 
@@ -242,7 +241,7 @@ def _refresh_market_status(
     needs from the canonical on disk.
 
     Supplementary like enrichment: never raises. Returns a ⚠️ warning string
-    on failure so the caller can carry it on the run message, where _cmd_run
+    on failure so the caller can carry it on the run message, where cmd_run
     posts it to Slack as "succeeded with a warning". Until the next run
     re-checks, the report counts this window's markets as final.
     """
@@ -608,16 +607,15 @@ def _run_pipeline_inner(
             logger.info(msg)
 
         dl = fetch_cleared_orders_df_range(
-            betfair=betfair_creds,
+            api_client=client,
             from_date=from_dt_utc,
             to_date=to_dt_utc,
             chunk_days=schedule_cfg.chunk_days,
-            api_client=client,
             status_cb=_say,
         )
         logger.info("Download result: %s", dl.message)
 
-        if not dl.attempted or dl.df_co is None or dl.df_co.empty:
+        if dl.df_co is None or dl.df_co.empty:
             # Nothing was observed, so nothing new is confirmed: leave the
             # checkpoint alone (None means "keep the previous value" in
             # upsert_schedule_state) instead of asserting coverage to now.
@@ -669,11 +667,10 @@ def _run_pipeline_inner(
         try:
             df_co, enr = enrich_with_market_catalogue(
                 df_co=df_co,
-                betfair=betfair_creds,
+                api_client=client,
                 cache_dir=resolve_enrichment_cache_dir(results_dir),
                 enable=True,
                 use_cache=True,
-                api_client=client,
                 status_cb=_say,
             )
             logger.info("Enrich result: %s", enr.message)
@@ -782,7 +779,6 @@ def _run_pipeline_inner(
                     az = publish_to_azure_sql(
                         creds=creds,
                         rows_to_write=prep.rows_to_write,
-                        dry_run=False,
                     )
                     logger.info("Azure publish result: %s", az.message)
                     if not az.ok:
@@ -930,9 +926,8 @@ def run_scheduled(
         return result
 
     def attempt(*, lock_held: bool) -> RunResult:
-        # The resolved directory, not the raw config: an empty
-        # results_csv_dir falls back to the OneDrive default, which can sit
-        # on a different filesystem from the working directory.
+        # Checked against the resolved results directory, which can sit on
+        # a different filesystem from the working directory.
         disk_ok, disk_warning = _preflight_disk(creds)
         if not disk_ok:
             logger.error(disk_warning)
@@ -993,14 +988,6 @@ def run_scheduled(
                 last_successful_download_finished_utc=result.download_finished_utc,
             )
             apply_azure_state_outcome(result, creds, state_written)
-            if result.status == "success":
-                # Only mark the day successful if it still is: a downgraded
-                # run exits 1, alerts, and is recorded as partial, so leaving
-                # a success marker behind would contradict every other signal.
-                write_today_success_marker(
-                    log_dir, today_local, marker_namespace="local"
-                )
-                write_today_success_marker(log_dir, today_utc, marker_namespace="utc")
 
         # Anything short of a clean success asks for a retry too: that covers
         # a run downgraded to partial after the pipeline returned (the Azure
@@ -1100,9 +1087,8 @@ def run_backfill(
     run_started = datetime.now(timezone.utc)
 
     # A manual backfill rewrites the same canonical as a scheduled run; the
-    # hard floor applies identically, against the resolved output directory
-    # (an empty results_csv_dir falls back to the OneDrive default, which can
-    # sit on a different filesystem from the working directory).
+    # hard floor applies identically, against the resolved results directory
+    # (which can sit on a different filesystem from the working directory).
     disk_ok, disk_warning = _preflight_disk(creds)
     if not disk_ok:
         logger.error(disk_warning)

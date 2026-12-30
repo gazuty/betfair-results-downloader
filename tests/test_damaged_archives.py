@@ -15,7 +15,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from betfair_results_downloader.__main__ import main
+from betfair_results_downloader.cli import main
 from betfair_results_downloader.csv_utils import UNREADABLE_FILE_ERRORS
 from betfair_results_downloader.downloader_core import _archived_rows_for_markets
 

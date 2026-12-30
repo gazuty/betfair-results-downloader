@@ -82,12 +82,10 @@ def _window() -> pd.DataFrame:
 
 
 def _pipeline_patches(tmp_path: Path, df: pd.DataFrame, client: MagicMock):
-    dl = DownloadResult(attempted=True, rows_downloaded=len(df), message="ok", df_co=df)
+    dl = DownloadResult(rows_downloaded=len(df), message="ok", df_co=df)
     enr = (
         df,
-        EnrichResult(
-            attempted=True, markets_requested=0, markets_returned=0, message="ok"
-        ),
+        EnrichResult(markets_requested=0, markets_returned=0, message="ok"),
     )
     csvr = CsvWriteResult(
         canonical_path=tmp_path / "cleared_orders_cleaned.csv",
@@ -228,9 +226,7 @@ def test_empty_download_still_requeries_pending_markets(tmp_path: Path) -> None:
         "clearedOrders": [_grouped("1.247000555", 11.0, 0.6)],
         "moreAvailable": False,
     }
-    empty = DownloadResult(
-        attempted=True, rows_downloaded=0, message="none", df_co=pd.DataFrame()
-    )
+    empty = DownloadResult(rows_downloaded=0, message="none", df_co=pd.DataFrame())
 
     with (
         patch(
@@ -290,9 +286,7 @@ def test_missed_window_is_reread_from_the_canonical_on_the_next_run(
             "settledDate": ["2026-09-12T20:30:00Z"],
         }
     )
-    dl = DownloadResult(
-        attempted=True, rows_downloaded=1, message="ok", df_co=later_window
-    )
+    dl = DownloadResult(rows_downloaded=1, message="ok", df_co=later_window)
     csvr = CsvWriteResult(
         canonical_path=tmp_path / "cleared_orders_cleaned.csv",
         snapshot_path=tmp_path / "snap.csv.gz",
@@ -341,9 +335,7 @@ def test_empty_download_commission_failure_is_announced(tmp_path: Path) -> None:
     client = MagicMock()
     client.betting.list_market_book.return_value = []
     client.betting.list_cleared_orders.side_effect = RuntimeError("grouped down")
-    empty = DownloadResult(
-        attempted=True, rows_downloaded=0, message="none", df_co=pd.DataFrame()
-    )
+    empty = DownloadResult(rows_downloaded=0, message="none", df_co=pd.DataFrame())
 
     with (
         patch(

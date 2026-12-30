@@ -3,7 +3,7 @@ Regression tests for --post-slack failure announcement.
 
 The point of the flag is that a broken run is announced rather than failing
 silently. Setup failures happen before the report is built, so they need
-explicit handling: ``_load_creds_and_schedule`` prints its reason and raises
+explicit handling: ``load_creds_and_schedule`` prints its reason and raises
 SystemExit, which would otherwise bypass the notifier entirely.
 """
 
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from betfair_results_downloader.__main__ import main
+from betfair_results_downloader.cli import main
 
 
 def _raises_value_error(*_args, **_kwargs):
@@ -29,7 +29,9 @@ def posted(monkeypatch) -> list[str]:
         sent.append(text)
         return 0
 
-    monkeypatch.setattr("betfair_results_downloader.__main__._post_to_slack", fake_post)
+    monkeypatch.setattr(
+        "betfair_results_downloader.cli.notify.post_to_slack", fake_post
+    )
     return sent
 
 
@@ -41,7 +43,7 @@ def test_unreadable_credentials_is_announced_to_slack(posted, monkeypatch) -> No
         raise SystemExit(2)
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule", boom
+        "betfair_results_downloader.cli.context.load_creds_and_schedule", boom
     )
 
     with pytest.raises(SystemExit):
@@ -55,7 +57,7 @@ def test_unreadable_credentials_is_announced_to_slack(posted, monkeypatch) -> No
 def test_missing_results_dir_is_announced_to_slack(posted, monkeypatch) -> None:
     """A credentials file without paths.results_csv_dir must also announce."""
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *a, **k: ({"paths": {}}, None),
     )
 
@@ -74,7 +76,7 @@ def test_setup_failure_stays_silent_without_the_flag(posted, monkeypatch) -> Non
         raise SystemExit(2)
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule", boom
+        "betfair_results_downloader.cli.context.load_creds_and_schedule", boom
     )
 
     with pytest.raises(SystemExit):
@@ -86,7 +88,7 @@ def test_setup_failure_stays_silent_without_the_flag(posted, monkeypatch) -> Non
 def test_invalid_at_timestamp_is_announced_to_slack(posted, monkeypatch) -> None:
     """A malformed --at is a config typo in a scheduled job; announce it."""
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *a, **k: ({"paths": {"results_csv_dir": "/tmp"}}, None),
     )
 
@@ -104,7 +106,7 @@ def test_malformed_schedule_config_is_announced_to_slack(posted, monkeypatch) ->
         raise ValueError("invalid literal for int() with base 10: 'not-a-number'")
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule", bad_config
+        "betfair_results_downloader.cli.context.load_creds_and_schedule", bad_config
     )
 
     with pytest.raises(SystemExit) as excinfo:
@@ -139,19 +141,17 @@ def test_notifier_keeps_embedded_slack_creds_when_schedule_is_malformed(
     )
     # Would raise if the notifier still went through schedule parsing.
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         _raises_value_error,
     )
     monkeypatch.setattr(
         "betfair_results_downloader.slack_notify.post_message",
-        lambda text, creds=None, channel_override=None: (
-            captured.update(text=text, creds=creds) or "1.0"
-        ),
+        lambda text, creds=None: captured.update(text=text, creds=creds) or "1.0",
     )
 
-    from betfair_results_downloader.__main__ import _post_to_slack
+    from betfair_results_downloader.cli.notify import post_to_slack
 
-    assert _post_to_slack("boom") == 0
+    assert post_to_slack("boom") == 0
     assert captured["text"] == "boom"
     assert captured["creds"]["slack"]["bot_token"] == "xoxb-test", (
         "the embedded slack section must reach post_message"
@@ -177,21 +177,19 @@ def test_notifier_falls_back_to_empty_creds_when_credentials_unreadable(
     )
     monkeypatch.setattr(
         "betfair_results_downloader.slack_notify.post_message",
-        lambda text, creds=None, channel_override=None: (
-            captured.update(creds=creds) or "1.0"
-        ),
+        lambda text, creds=None: captured.update(creds=creds) or "1.0",
     )
 
-    from betfair_results_downloader.__main__ import _post_to_slack
+    from betfair_results_downloader.cli.notify import post_to_slack
 
-    assert _post_to_slack("boom") == 0
+    assert post_to_slack("boom") == 0
     assert captured["creds"] == {}
 
 
 def test_malformed_paths_section_is_announced_to_slack(posted, monkeypatch) -> None:
     """A non-object `paths` must not raise AttributeError outside the handlers."""
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *a, **k: ({"paths": "not-an-object"}, None),
     )
 
@@ -211,7 +209,7 @@ def test_successful_report_posts_with_already_loaded_creds(monkeypatch) -> None:
     loaded = {"paths": {"results_csv_dir": "/tmp"}, "slack": {"bot_token": "xoxb-y"}}
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *a, **k: (loaded, None),
     )
 
@@ -222,14 +220,12 @@ def test_successful_report_posts_with_already_loaded_creds(monkeypatch) -> None:
     monkeypatch.setattr("betfair_results_downloader.secrets.load_credentials", explode)
     monkeypatch.setattr(
         "betfair_results_downloader.slack_notify.post_message",
-        lambda text, creds=None, channel_override=None: (
-            captured.update(creds=creds) or "1.0"
-        ),
+        lambda text, creds=None: captured.update(creds=creds) or "1.0",
     )
 
-    from betfair_results_downloader.__main__ import _post_to_slack
+    from betfair_results_downloader.cli.notify import post_to_slack
 
-    assert _post_to_slack("report body", loaded) == 0
+    assert post_to_slack("report body", loaded) == 0
     assert captured["creds"]["slack"]["bot_token"] == "xoxb-y"
 
 
@@ -253,7 +249,7 @@ def test_explicit_csv_does_not_require_credentials(
         raise AssertionError("credentials must not be loaded when --csv is given")
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule", fail_loader
+        "betfair_results_downloader.cli.context.load_creds_and_schedule", fail_loader
     )
 
     exit_code = main(["dm-report", "--csv", str(csv_path)])
@@ -281,7 +277,7 @@ def test_explicit_csv_leaves_creds_unresolved_for_the_notifier(
         seen["creds"] = creds
         return 0
 
-    monkeypatch.setattr("betfair_results_downloader.__main__._post_to_slack", capture)
+    monkeypatch.setattr("betfair_results_downloader.cli.notify.post_to_slack", capture)
 
     exit_code = main(["dm-report", "--csv", str(csv_path), "--post-slack"])
 
@@ -404,7 +400,7 @@ def test_non_object_credentials_do_not_break_the_notifier(monkeypatch, bad) -> N
 def test_audit_missing_results_dir_exits_2(monkeypatch, capsys) -> None:
     """audit's documented contract: exit 2 for bad configuration, no traceback."""
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *a, **k: ({"paths": {}}, None),
     )
 
@@ -422,7 +418,7 @@ def test_dm_report_expands_tilde_in_results_dir(monkeypatch) -> None:
     """
     captured: dict = {}
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_for_report",
+        "betfair_results_downloader.cli.notify.load_creds_for_report",
         lambda *a, **k: ({"paths": {"results_csv_dir": "~/BetfairData"}}, None),
     )
 
@@ -458,7 +454,7 @@ def test_build_failure_detail_survives_slack_link_syntax(monkeypatch) -> None:
     """
     sent: list[str] = []
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *a, **k: ({"paths": {"results_csv_dir": "/tmp"}}, None),
     )
 
@@ -472,7 +468,7 @@ def test_build_failure_detail_survives_slack_link_syntax(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "betfair_results_downloader.slack_notify.post_message",
-        lambda text, creds=None, channel_override=None: sent.append(text) or "1.0",
+        lambda text, creds=None: sent.append(text) or "1.0",
     )
 
     exit_code = main(["dm-report", "--post-slack"])

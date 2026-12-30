@@ -78,12 +78,10 @@ def _window() -> pd.DataFrame:
 
 
 def _pipeline_patches(tmp_path: Path, df: pd.DataFrame, client: MagicMock):
-    dl = DownloadResult(attempted=True, rows_downloaded=len(df), message="ok", df_co=df)
+    dl = DownloadResult(rows_downloaded=len(df), message="ok", df_co=df)
     enr = (
         df,
-        EnrichResult(
-            attempted=True, markets_requested=0, markets_returned=0, message="ok"
-        ),
+        EnrichResult(markets_requested=0, markets_returned=0, message="ok"),
     )
     csvr = CsvWriteResult(
         canonical_path=tmp_path / "cleared_orders_cleaned.csv",
@@ -170,7 +168,7 @@ def test_status_failure_is_non_fatal_but_announced(tmp_path: Path) -> None:
 
     assert result.ok is True
     assert result.status == "success"
-    # The ⚠️ is what _cmd_run keys on to post a "succeeded with a warning"
+    # The ⚠️ is what cmd_run keys on to post a "succeeded with a warning"
     # to Slack; a silent degradation here would be exactly the failure mode
     # this project keeps paying for.
     assert "⚠️ Market settlement status check failed" in result.message
@@ -224,9 +222,7 @@ def test_empty_download_still_rechecks_pending_markets(tmp_path: Path) -> None:
     path = _pending_status_file(tmp_path)
     client = MagicMock()
     client.betting.list_market_book.return_value = []  # absent: closed
-    empty = DownloadResult(
-        attempted=True, rows_downloaded=0, message="none", df_co=pd.DataFrame()
-    )
+    empty = DownloadResult(rows_downloaded=0, message="none", df_co=pd.DataFrame())
 
     with (
         patch(
@@ -254,9 +250,7 @@ def test_empty_download_status_failure_is_announced(tmp_path: Path) -> None:
     _pending_status_file(tmp_path)
     client = MagicMock()
     client.betting.list_market_book.side_effect = RuntimeError("book unavailable")
-    empty = DownloadResult(
-        attempted=True, rows_downloaded=0, message="none", df_co=pd.DataFrame()
-    )
+    empty = DownloadResult(rows_downloaded=0, message="none", df_co=pd.DataFrame())
 
     with (
         patch(
@@ -293,9 +287,7 @@ def test_empty_download_still_seeds_unrecorded_recent_markets(tmp_path: Path) ->
     )
     client = MagicMock()
     client.betting.list_market_book.return_value = [_book("1.111", "OPEN", 5)]
-    empty = DownloadResult(
-        attempted=True, rows_downloaded=0, message="none", df_co=pd.DataFrame()
-    )
+    empty = DownloadResult(rows_downloaded=0, message="none", df_co=pd.DataFrame())
 
     with (
         patch(

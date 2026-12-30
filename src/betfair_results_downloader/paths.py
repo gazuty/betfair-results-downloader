@@ -14,7 +14,7 @@ def resolve_results_dir(creds: dict[str, Any]) -> Path:
     """
     Resolve the results CSV directory from ``paths.results_csv_dir``.
 
-    Fails loudly when unset. Until H4 this silently fell back to guessing
+    Fails loudly when unset. It once silently fell back to guessing
     OneDrive locations -- which is exactly how the working set ended up on
     a cloud-sync directory whose Files On-Demand eviction broke reads of
     the canonical twice (2026-08-30/31). A pipeline that guesses where its

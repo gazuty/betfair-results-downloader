@@ -1,8 +1,8 @@
 """
 One-way backup of compressed outputs to a secondary directory.
 
-H4 moved the working set (canonical, cache, snapshots, archives) off
-OneDrive onto local disk: Files On-Demand eviction twice broke reads of
+The working set (canonical, cache, snapshots, archives) lives on local
+disk, not in OneDrive: Files On-Demand eviction twice broke reads of
 the very file the pipeline was rewriting (EDEADLK, 2026-08-30/31).
 OneDrive's job is now disaster recovery only: after each successful CSV
 write it receives copies of the compressed snapshot and yearly archives,

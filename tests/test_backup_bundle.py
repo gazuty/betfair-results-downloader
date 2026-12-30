@@ -22,7 +22,6 @@ from pathlib import Path
 import pytest
 
 from betfair_results_downloader import backup as backup_mod
-from betfair_results_downloader.__main__ import main
 from betfair_results_downloader.backup import (
     MANIFEST_NAME,
     MIRROR_DIRNAME,
@@ -34,6 +33,7 @@ from betfair_results_downloader.backup import (
     run_backup,
     verify_backup,
 )
+from betfair_results_downloader.cli import main
 from betfair_results_downloader.paths import (
     resolve_backup_dirs,
     resolve_backup_extra_files,

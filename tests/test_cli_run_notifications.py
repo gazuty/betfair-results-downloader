@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from betfair_results_downloader.__main__ import main
+from betfair_results_downloader.cli import main
 from betfair_results_downloader.scheduler.runner import RunResult
 
 
@@ -20,14 +20,16 @@ def posted(monkeypatch) -> list[str]:
         sent.append(text)
         return 0
 
-    monkeypatch.setattr("betfair_results_downloader.__main__._post_to_slack", fake_post)
+    monkeypatch.setattr(
+        "betfair_results_downloader.cli.notify.post_to_slack", fake_post
+    )
     return sent
 
 
 @pytest.fixture
 def creds_ok(monkeypatch):
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda *a, **k: ({"paths": {"results_csv_dir": "/tmp"}}, object()),
     )
 
@@ -45,7 +47,7 @@ def test_unreadable_credentials_are_announced(posted, monkeypatch) -> None:
         raise SystemExit(2)
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule", boom
+        "betfair_results_downloader.cli.context.load_creds_and_schedule", boom
     )
 
     with pytest.raises(SystemExit):
@@ -72,7 +74,7 @@ def test_a_run_that_never_started_is_recorded_outside_the_checkout(
         raise SystemExit(2)
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule", boom
+        "betfair_results_downloader.cli.context.load_creds_and_schedule", boom
     )
 
     with pytest.raises(SystemExit):
@@ -149,7 +151,7 @@ def test_run_validates_credentials(monkeypatch, creds_ok) -> None:
         return ({"paths": {"results_csv_dir": "/tmp"}}, object())
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule", loader
+        "betfair_results_downloader.cli.context.load_creds_and_schedule", loader
     )
     _run_result(monkeypatch, RunResult(ok=True, status="success", message="fine"))
 
@@ -166,7 +168,7 @@ def test_run_failure_alert_names_the_run_not_the_report(posted, monkeypatch) -> 
         raise SystemExit(2)
 
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule", boom
+        "betfair_results_downloader.cli.context.load_creds_and_schedule", boom
     )
 
     with pytest.raises(SystemExit):

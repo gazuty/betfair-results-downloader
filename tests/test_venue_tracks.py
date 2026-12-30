@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 import pandas as pd
 import pytest
 
-from betfair_results_downloader.__main__ import main
+from betfair_results_downloader.cli import main
 from betfair_results_downloader.config import ScheduleConfig
 from betfair_results_downloader.racecard import (
     load_racecard,
@@ -297,7 +297,7 @@ def test_seeding_reports_what_it_found_and_is_safe_to_repeat(tmp_path) -> None:
 def _use_creds(monkeypatch, results_dir: Path) -> None:
     creds = {"paths": {"results_csv_dir": str(results_dir)}}
     monkeypatch.setattr(
-        "betfair_results_downloader.__main__._load_creds_and_schedule",
+        "betfair_results_downloader.cli.context.load_creds_and_schedule",
         lambda validate=False: (creds, ScheduleConfig()),
     )
 
