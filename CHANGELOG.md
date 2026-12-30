@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
 ### Added
 
 - **Irish meetings are their own country in the feed.** The website names British and Irish meetings alike, with no country in brackets, so the dashboard counted every Irish race as UK. The feed now names an Irish horse racing meeting `Thurles (IRE) 3rd Dec`. One rule decides for every name, whether the racecard, the catalogue or the fallback built it and including rows carried from an earlier feed: a plain track on the list of the 26 Irish racecourses in the new `irish_courses.py`. The racecard's country code is not the rule, because it exists only for captured races and would split a course between two countries; it audits the list instead, and a run carries a ⚠️ warning when the racecard shows an Irish meeting the list would miss or places a listed course elsewhere. Spellings not yet seen in racecard data are checked by that audit when they first race. The meta gains `irishMarkets`. `seed-venues` reads a tagged name as the plain track, so the venue store never holds the tag. A read-only rebuild from live stores changed only Irish names, each by the tag alone, with no warning. The shared feed fixture gains an Irish race; the dashboard that reads the feed takes the same files and tags its own history.
