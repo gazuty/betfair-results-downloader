@@ -799,7 +799,7 @@ def _backup_compressed_outputs_inner(
 
     One-way: nothing in the source directory is modified (the run's copy of
     the manifest, under ``.backup_manifests``, is the one thing added
-    there), the uncompressed canonical is never copied (271MB re-uploaded four times a day is what
+    there), the uncompressed canonical is never copied (a file of hundreds of megabytes re-uploaded on every run is what
     this design retired), and archives are never pruned. Copies preserve
     the source mtime (copy2), and a file already present with the same
     size AND mtime is skipped -- the rsync heuristic. Size alone is not

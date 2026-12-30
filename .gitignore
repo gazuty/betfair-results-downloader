@@ -1,94 +1,40 @@
-# ------------------------------
-# Secrets (do not commit real credentials)
+# Secrets: only the empty template is tracked.
 secrets/*
-!secrets/
 !secrets/credentials.template.json
-secrets/credentials.json
-secrets/credentials.location.json
 *.env
 
-# ------------------------------
-# Virtual environments
-# ------------------------------
-.venv/
-venv/
-env/
+# Outputs and data. Betting history must never be committed.
+outputs/
+data/
+*.csv
+*.csv.gz
+*.parquet
+*.feather
+*.xlsx
+*.log
+# The feed contract shared with the dashboard: invented data, kept in git.
+!tests/fixtures/feed_contract/*.csv
 
-# ------------------------------
-# Python artifacts
-# ------------------------------
+# Python
+.venv/
+env/
+.ipynb_checkpoints/
+venv/
 __pycache__/
 *.py[cod]
-*.pyd
+*.egg-info/
+build/
+dist/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage
 htmlcov/
 
-# ------------------------------
-# Jupyter / IPython
-# ------------------------------
-.ipynb_checkpoints/
-*.nbconvert.ipynb
-
-# Notebook patch temp files (project-specific)
-tmp_cell_patch.py
-tmp_fix_customer_order_ref.patch
-
-# ------------------------------
-# Outputs / data (avoid leaking personal betting history)
-# ------------------------------
-outputs/
-data/
-*.csv
-# The feed contract shared with betfair-dashboard-py: invented data, kept in git.
-!tests/fixtures/feed_contract/*.csv
-*.csv.gz
-*.parquet
-*.feather
-*.xlsx
-
-# Allow committing small, curated examples
-!examples/
-!examples/**
-
-# ------------------------------
-# Logs
-# ------------------------------
-*.log
-gui_run_log.txt
-
-# ------------------------------
-# OS / IDE
-# ------------------------------
+# OS and editors
 .DS_Store
-Thumbs.db
-Desktop.ini
 .vscode/
 .idea/
 
-# Notebooks scratch
-notebooks/_scratch/
-.ipynb_checkpoints/
-
-# Python build / packaging
-*.egg-info/
-build/
-dist/
-*.spec
-
-# Local env + caches
-.venv/
-__pycache__/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Local repo inspection / briefing files
-repo_print.*
-
-# ClaudeCode workspace
+# Assistant workspaces
 .claude/
-.claire/
-

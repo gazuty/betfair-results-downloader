@@ -1,7 +1,0 @@
-# Notebook / development environment dependencies.
-# For the installable package, see pyproject.toml.
-betfairlightweight
-pandas>=2.0
-numpy
-pyodbc
-ipykernel

@@ -410,7 +410,7 @@ def test_update_reads_the_window_and_requeries_pending_markets(tmp_path: Path) -
         _grouped("1.20", -6.5, 0.0, settledDate="2026-09-12T11:00:00.000Z"),
         # Outright whose latest leg is outside this window; only reachable
         # by explicit id.
-        _grouped("1.30", 11.19, 0.6, settledDate="2026-09-01T00:00:00.000Z"),
+        _grouped("1.30", 11.0, 0.6, settledDate="2026-09-01T00:00:00.000Z"),
     ]
     client = _FakeClient(rows)
     status = _status_frame(
@@ -471,21 +471,21 @@ def test_placeholder_rule_ignores_wins_too_small_to_be_charged() -> None:
     genuine; from 10 to 15 cents it is genuine only at the lowest rates, so
     it counts once read a day after settlement; above that it never is.
     """
-    settled = "2026-10-28T04:12:07Z"
+    settled = "2026-10-28T04:10:00Z"
     assert cm.is_placeholder_commission("412.00", "0.00")
     assert cm.is_placeholder_commission(
-        0.16, 0, fetched_utc="2026-11-10T22:00:21Z", settled_utc=settled
+        0.16, 0, fetched_utc="2026-11-10T22:00:00Z", settled_utc=settled
     )
     assert not cm.is_placeholder_commission("0.09", "0.00")
     assert not cm.is_placeholder_commission("0.10", "0.00")
-    # Market 1.264531699: won $0.11, still $0.00 thirteen days after closing.
+    # Market 1.200000111: won $0.11, still $0.00 thirteen days after closing.
     assert not cm.is_placeholder_commission(
-        0.11, 0, fetched_utc="2026-11-10T22:00:21Z", settled_utc=settled
+        0.11, 0, fetched_utc="2026-11-10T22:00:00Z", settled_utc=settled
     )
     # The same zero read an hour after settlement may be the pre-close
-    # placeholder: at the median 5.45%, a $0.12 win is charged $0.01.
+    # placeholder: at a typical 5.5%, a $0.12 win is charged $0.01.
     assert cm.is_placeholder_commission(
-        0.12, 0, fetched_utc="2026-10-28T05:12:07Z", settled_utc=settled
+        0.12, 0, fetched_utc="2026-10-28T05:10:00Z", settled_utc=settled
     )
     assert cm.is_placeholder_commission(0.12, 0)  # no read times: not confirmed
     assert not cm.is_placeholder_commission("-6.50", "0.00")
@@ -536,7 +536,7 @@ def test_recent_seed_rereads_a_winning_market_stored_with_zero_commission() -> N
 def test_recent_seed_rereads_a_mid_band_zero_until_it_is_confirmed() -> None:
     """
     A 12-cent win read an hour after settlement may be the pre-close
-    placeholder (at 5.45% it is charged 0.01); a 12-cent win whose zero was
+    placeholder (at 5.5% it is charged 0.01); a 12-cent win whose zero was
     read a day later is final.
     """
     canonical = _canonical(

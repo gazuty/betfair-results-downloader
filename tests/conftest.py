@@ -2,7 +2,7 @@
 Shared fixtures, and a realistic canonical.
 
 The suite otherwise exercises the CSV pipeline at one to three rows with
-three or four columns. The artefact the system actually protects is ~1M rows
+three or four columns. The artefact the system actually protects is a very large file
 across 39 mixed-dtype columns, and the dedupe/reindex/archive interaction
 only bites at that shape -- so the fixtures here reproduce the real schema.
 """
@@ -151,7 +151,7 @@ def cleared_orders() -> pd.DataFrame:
 
 @pytest.fixture
 def results_dir(tmp_path):
-    d = tmp_path / "Results Database"
+    d = tmp_path / "results"
     d.mkdir()
     return d
 

@@ -1,5 +1,5 @@
 """
-The results feed as a contract with betfair-dashboard-py.
+The results feed as a contract with the dashboard that reads it.
 
 The dashboard reads ``market_results.csv`` and ``market_results.meta.json``
 and has its own copy of the two files in ``tests/fixtures/feed_contract/``
@@ -11,7 +11,7 @@ columns, formats, names or meta keys fails here first.
 When a change is intended:
 
 1. regenerate the files: ``python tests/test_feed_contract.py``;
-2. copy both to betfair-dashboard-py ``tests/fixtures/downloader_feed/`` and
+2. copy both to the dashboard repository's ``tests/fixtures/downloader_feed/`` and
    make its tests pass in the same piece of work;
 3. bump ``SCHEMA_VERSION`` if a column was removed or changed meaning.
 

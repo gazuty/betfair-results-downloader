@@ -293,7 +293,7 @@ def test_a_pool_bet_event_does_not_make_its_venue_ambiguous() -> None:
 def test_sports_use_the_item_description_names() -> None:
     markets = _markets(
         [
-            ("1.1", "1", "Ham-Kam v Molde", "Over/Under 0.5 Goals", "2026-09-14 01:06"),
+            ("1.1", "1", "Northtown v Southport", "Match Odds", "2026-09-14 01:06"),
             (
                 "1.2",
                 "3",
@@ -305,7 +305,7 @@ def test_sports_use_the_item_description_names() -> None:
     )
     out = resolve_market_names(markets, racecard=None, catalogue=None)
     assert out["market"].tolist() == [
-        "Football / Ham-Kam v Molde : Over/Under 0.5 Goals",
+        "Football / Northtown v Southport : Match Odds",
         "Golf / PGA The Players Championship 2026 : Winner",
     ]
     assert set(out["nameSource"]) == {"item_description"}

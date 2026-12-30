@@ -23,7 +23,7 @@ Sources, best first:
   the country "Unknown" rather than a guess -- left without brackets it
   would silently count as UK.
 - Everything else: ``itemDescription``, which already carries the website's
-  event and market names ("Ham-Kam v Molde" / "Over/Under 0.5 Goals"), then
+  event and market names ("Northtown v Southport" / "Match Odds"), then
   the catalogue cache.
 """
 
@@ -131,7 +131,7 @@ def _by_key(frame: pd.DataFrame | None, columns: list[str]) -> dict[str, dict]:
     return out
 
 
-# Venues the website history (Jan 2025 - Nov 2026) shows with racing in two
+# Venues the website history shows with racing in two
 # countries. Never resolved from a single sighting: the evidence may only
 # have seen one side so far.
 KNOWN_MULTI_COUNTRY_VENUES = frozenset(
@@ -140,11 +140,10 @@ KNOWN_MULTI_COUNTRY_VENUES = frozenset(
 
 AUSTRALIAN_TAG = "(AUS)"
 
-# Australian and UK or Irish horse racing do not overlap in the day. Over
-# the website history (Jan 2025 - 8 Nov 2026; 10,878 Australian and 13,993
-# UK and Irish horse markets) the six venue names the two share never had
-# an Australian race settle after 10:22 UTC or a UK one before 11:58 UTC,
-# summer and winter alike. A start in the half hour between the two limits
+# Australian and UK or Irish horse racing do not overlap in the day. In the
+# website history the venue names the two share never had an Australian
+# race settle after 10:22 UTC or a UK one before 11:58 UTC, summer and
+# winter alike. A start in the half hour between the two limits
 # is left unresolved rather than given to either side. So is a start after
 # the UK's evening racing has finished (the latest in that history settled
 # at 20:40 UTC): by then it is mid-morning in eastern Australia.

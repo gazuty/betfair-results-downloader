@@ -69,7 +69,7 @@ def _window() -> pd.DataFrame:
         {
             "betId": ["1", "2"],
             "eventTypeId": ["7", "2"],
-            "marketId": ["1.234", "1.247612197"],
+            "marketId": ["1.234", "1.247000444"],
             "profit": ["5.0", "0.23"],
             "placedDate": ["2026-06-06T17:45:00Z", "2026-06-06T17:45:00Z"],
             "settledDate": ["2026-06-06T18:00:00Z", "2026-06-06T18:05:00Z"],
@@ -122,7 +122,7 @@ def test_status_file_is_written_from_the_same_logged_in_client(tmp_path: Path) -
     client = MagicMock()
     client.betting.list_market_book.return_value = [
         _book("1.234", "CLOSED", 0),
-        _book("1.247612197", "OPEN", 22),
+        _book("1.247000444", "OPEN", 22),
     ]
     # The commission step shares the client; an empty grouped response keeps
     # this test about the status file alone.
@@ -140,15 +140,15 @@ def test_status_file_is_written_from_the_same_logged_in_client(tmp_path: Path) -
     assert "⚠️" not in result.message
     client.betting.list_market_book.assert_called_once()
     requested = client.betting.list_market_book.call_args.kwargs["market_ids"]
-    assert sorted(requested) == ["1.234", "1.247612197"]
+    assert sorted(requested) == ["1.234", "1.247000444"]
 
     status = load_market_status(tmp_path / ".cache" / STATUS_FILENAME)
     by_id = status.set_index("marketId")
     assert by_id.loc["1.234", "status"] == "CLOSED"
     assert by_id.loc["1.234", "firstPendingUtc"] == ""
-    assert by_id.loc["1.247612197", "status"] == "OPEN"
-    assert by_id.loc["1.247612197", "firstPendingUtc"] != ""
-    assert by_id.loc["1.247612197", "closedObservedUtc"] == ""
+    assert by_id.loc["1.247000444", "status"] == "OPEN"
+    assert by_id.loc["1.247000444", "firstPendingUtc"] != ""
+    assert by_id.loc["1.247000444", "closedObservedUtc"] == ""
 
 
 def test_status_failure_is_non_fatal_but_announced(tmp_path: Path) -> None:
@@ -200,7 +200,7 @@ def _pending_status_file(tmp_path: Path) -> Path:
         pd.DataFrame(
             [
                 {
-                    "marketId": "1.247612197",
+                    "marketId": "1.247000444",
                     "status": "OPEN",
                     "activeRunners": "22",
                     "source": "book",
@@ -243,8 +243,8 @@ def test_empty_download_still_rechecks_pending_markets(tmp_path: Path) -> None:
     assert result.ok is True and result.status == "success"
     assert result.last_confirmed_settled_at_utc is None, "empty run confirms nothing"
     requested = client.betting.list_market_book.call_args.kwargs["market_ids"]
-    assert requested == ["1.247612197"]
-    row = load_market_status(path).set_index("marketId").loc["1.247612197"]
+    assert requested == ["1.247000444"]
+    row = load_market_status(path).set_index("marketId").loc["1.247000444"]
     assert row["status"] == "CLOSED"
     assert row["source"] == "absent"
     assert row["closedObservedUtc"] != ""

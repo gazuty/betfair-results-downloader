@@ -91,7 +91,7 @@ class CsvWriteResult:
     rows_in_canonical: int
     message: str
     # The full post-write canonical frame, held so Azure aggregation can
-    # cover split settlements without re-reading the 270MB file from disk.
+    # cover split settlements without re-reading a file of hundreds of megabytes from disk.
     df_canonical: pd.DataFrame | None = None
 
 
@@ -253,7 +253,7 @@ _REQUIRED_CLEARED_ORDER_COLS: list[str] = [
 
 def _normalize_cleared_orders_df(df_co: pd.DataFrame) -> pd.DataFrame:
     """
-    Apply the same schema normalization the notebook/GUI pipeline relies on:
+    Apply the same schema normalization every later step relies on:
     ensure required columns exist, preserve extras, add the ``Win`` column, and
     convert ``placedDate`` to Australia/Sydney with derived date/time-only
     columns.
@@ -879,7 +879,7 @@ def write_csv_outputs(
     archive_months: int = 12,
 ) -> CsvWriteResult:
     """
-    Notebook Cells 7–8, ported:
+    Write the CSV outputs:
     - canonical: cleared_orders_cleaned.csv (idempotent update)
     - archival: rows older than ``archive_months`` move to yearly .csv.gz archives
     - snapshot: cleared_orders_cleaned_YYYY-MM-DD.csv[.gz] (copy of canonical)
@@ -909,8 +909,8 @@ def write_csv_outputs(
     # The snapshot is a copy of the canonical, so copy it rather than
     # re-serialising the frame a second time. Two things follow.
     #
-    # It is much cheaper: re-serialising ~1M rows and gzipping costs ~9s on
-    # the live file, against ~2s to stream the bytes that were just written.
+    # It is much cheaper: re-serialising and gzipping a large canonical costs several
+    # seconds, against ~2s to stream the bytes that were just written.
     #
     # And it is exact. Serialising a second time round-tripped the frame
     # through pandas dtype inference, so numeric-looking string columns
@@ -1165,7 +1165,7 @@ def prepare_azure_dataset(
             f"Azure prep failed: {int(bad_profit.sum())} missing or "
             f"unparseable profit value(s), e.g. {example!r}.",
         )
-    # Group on losslessly normalized market keys: 8.6% of historical rows
+    # Group on losslessly normalized market keys: some historical rows
     # carry float-damaged spellings (1.2515001 for 1.251500100), and both
     # spellings are the same Decimal MarketID in Azure. Grouping raw
     # strings would split one market into two rows_to_write.

@@ -210,7 +210,7 @@ def test_empty_download_still_requeries_pending_markets(tmp_path: Path) -> None:
         pd.DataFrame(
             [
                 {
-                    "marketId": "1.247612484",
+                    "marketId": "1.247000555",
                     "status": "OPEN",
                     "activeRunners": "3",
                     "source": "book",
@@ -225,7 +225,7 @@ def test_empty_download_still_requeries_pending_markets(tmp_path: Path) -> None:
     client = MagicMock()
     client.betting.list_market_book.return_value = []  # absent: closed now
     client.betting.list_cleared_orders.return_value = {
-        "clearedOrders": [_grouped("1.247612484", 11.19, 0.6)],
+        "clearedOrders": [_grouped("1.247000555", 11.0, 0.6)],
         "moreAvailable": False,
     }
     empty = DownloadResult(
@@ -248,9 +248,9 @@ def test_empty_download_still_requeries_pending_markets(tmp_path: Path) -> None:
     assert "⚠️" not in result.message
     calls = client.betting.list_cleared_orders.call_args_list
     explicit = [c.kwargs for c in calls if "market_ids" in c.kwargs]
-    assert explicit and explicit[0]["market_ids"] == ["1.247612484"]
+    assert explicit and explicit[0]["market_ids"] == ["1.247000555"]
     stored = load_market_commission(tmp_path / ".cache" / COMMISSION_FILENAME)
-    assert stored.set_index("marketId").loc["1.247612484", "commission"] == "0.60"
+    assert stored.set_index("marketId").loc["1.247000555", "commission"] == "0.60"
 
 
 def test_missed_window_is_reread_from_the_canonical_on_the_next_run(

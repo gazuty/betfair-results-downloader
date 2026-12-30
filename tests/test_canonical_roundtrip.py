@@ -2,7 +2,7 @@
 The canonical CSV round-trip, at a realistic shape.
 
 Everything else in this suite exercises the CSV path at one to three rows and
-three or four columns. The interactions that can destroy the real ~1M-row
+three or four columns. The interactions that can destroy the real, very large
 file -- schema union and reindex, dedupe across a merge, the snapshot written
 from the trimmed frame -- only appear once the frame has the real 39 columns
 and mixed dtypes, and only once the pipeline has run over the same file more
@@ -171,7 +171,7 @@ def test_snapshot_is_byte_identical_to_the_canonical(results_dir) -> None:
 def test_update_csv_returns_the_frame_it_wrote(tmp_path) -> None:
     """
     The frame is returned so callers need not read back the file just
-    written; that reload costs ~3s per run on the live canonical.
+    written; that reload costs seconds per run on a large canonical.
     """
     from betfair_results_downloader.csv_utils import update_csv_with_new_data
 

@@ -98,7 +98,7 @@ def test_website_names_seed_racing_tracks_and_nothing_else() -> None:
         "Greyhound Racing / Romford (TRI) 3rd Oct : Tricast",
         "Horse Racing / Taree (Unknown) 3rd Oct : Win",
         "Greyhound Racing / Romford (F/C) 3rd Oct : Forecast",
-        "Football / Ham-Kam v Molde : Over/Under 0.5 Goals",
+        "Football / Northtown v Southport : Match Odds",
         "Horse Racing / Ascot : Win",
         "not a market name",
         None,
@@ -311,7 +311,7 @@ def test_seed_venues_command_fills_the_store_from_a_csv(
         {
             "Market": [
                 "Horse Racing / Ascot (AUS) 4th Apr : R1 1400m 3yo",
-                "Football / Ham-Kam v Molde : Over/Under 0.5 Goals",
+                "Football / Northtown v Southport : Match Odds",
             ],
             "Profit_Loss": ["1.00", "2.00"],
         }

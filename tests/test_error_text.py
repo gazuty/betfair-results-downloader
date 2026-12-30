@@ -19,7 +19,7 @@ def _api_error(method: str, ids: int = 40) -> APIError:
     markets = [f"1.2655{n:05d}" for n in range(ids)]
     body = (
         "{'code': -32099, 'message': 'ANGX-0006', 'data': {'APINGException': "
-        "{'requestUUID': 'ie2-ang22a-prd-11110953-0009857119', 'errorCode': "
+        "{'requestUUID': 'ie2-ang00a-prd-00000000-0000000000', 'errorCode': "
         "'UNEXPECTED_ERROR', 'errorDetails': ''}, 'exceptionname': 'APINGException'}}"
     )
     return APIError(
@@ -48,7 +48,7 @@ def test_the_short_form_carries_no_market_ids_or_response_body() -> None:
 def test_an_invalid_response_says_how_big_the_reply_was_not_what_was_in_it() -> None:
     reply = (
         "["
-        + ", ".join("{'marketId': '1.265614682', 'venue': 'X'}" for _ in range(73))
+        + ", ".join("{'marketId': '1.200000888', 'venue': 'X'}" for _ in range(73))
         + "]"
     )
     exc = InvalidResponse(f"Invalid response received: {reply}")

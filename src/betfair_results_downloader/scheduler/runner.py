@@ -64,7 +64,7 @@ class RunResult:
     history_recorded: bool = True
 
 
-# Disk thresholds for the preflight. The pipeline rewrites a ~270MB canonical
+# Disk thresholds for the preflight. The pipeline rewrites a canonical of hundreds of megabytes
 # every run; writing it onto a full disk is the one moment damage is possible,
 # and the 2026-08-30/31 incidents both began as a full disk nothing reported.
 # How long the unattended scheduled run waits for another command to finish

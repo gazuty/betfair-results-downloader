@@ -42,9 +42,9 @@ def _cat(market_id: str, event_name: str = "Morphettville (AUS) 14th Nov", **kw)
 
 
 def test_catalogue_row_keeps_the_website_names() -> None:
-    row = catalogue_to_row(_cat("1.265396576"), "2026-11-14T06:00:00Z")
+    row = catalogue_to_row(_cat("1.200000777"), "2026-11-14T06:00:00Z")
     assert row == {
-        "marketId": "1.265396576",
+        "marketId": "1.200000777",
         "eventTypeId": "7",
         "eventId": "35000001",
         "eventName": "Morphettville (AUS) 14th Nov",
@@ -97,14 +97,14 @@ def test_merge_upserts_by_numeric_market_id() -> None:
     existing = pd.DataFrame(
         [
             dict.fromkeys(RACECARD_COLUMNS, "")
-            | {"marketId": "1.25194156", "eventName": "old"}
+            | {"marketId": "1.20000033", "eventName": "old"}
         ]
     )
     merged = merge_racecard(
         existing,
         [
             dict.fromkeys(RACECARD_COLUMNS, "")
-            | {"marketId": "1.251941560", "eventName": "new"}
+            | {"marketId": "1.200000330", "eventName": "new"}
         ],
     )
     assert merged["eventName"].tolist() == ["new"]
@@ -131,13 +131,13 @@ def test_prune_keeps_bet_markets_and_recent_ones() -> None:
 
 def test_update_writes_the_store_and_leaves_it_alone_on_failure(tmp_path: Path) -> None:
     client = MagicMock()
-    client.betting.list_market_catalogue.return_value = [_cat("1.265396576")]
+    client.betting.list_market_catalogue.return_value = [_cat("1.200000777")]
     result = update_racecard(
         client=client, cache_dir=tmp_path, bet_market_keys=set(), now=NOW
     )
     assert result.captured >= 1
     stored = load_racecard(resolve_racecard_path(tmp_path))
-    assert stored["marketId"].tolist() == ["1.265396576"]
+    assert stored["marketId"].tolist() == ["1.200000777"]
     before = resolve_racecard_path(tmp_path).read_bytes()
 
     client.betting.list_market_catalogue.side_effect = RuntimeError("down")
@@ -210,12 +210,12 @@ def test_the_module_loads_and_updates_without_posix_locking(
     monkeypatch.setattr(rc, "fcntl", None)
     monkeypatch.setattr(rc, "msvcrt", None)
     client = MagicMock()
-    client.betting.list_market_catalogue.return_value = [_cat("1.265396576")]
+    client.betting.list_market_catalogue.return_value = [_cat("1.200000777")]
     rc.update_racecard(
         client=client, cache_dir=tmp_path, bet_market_keys=set(), now=NOW
     )
     assert load_racecard(resolve_racecard_path(tmp_path))["marketId"].tolist() == [
-        "1.265396576"
+        "1.200000777"
     ]
 
 
