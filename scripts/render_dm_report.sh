@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Render the OpenClaw daily DM report from the repo this script lives in.
+# Render the daily DM report from the repo this script lives in, for any
+# agent or scheduler to deliver.
 # Overrides: REPO_ROOT, PYTHON_BIN, REPORT_AT (ISO-8601 timestamp).
 set -euo pipefail
 

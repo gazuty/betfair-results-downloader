@@ -1,8 +1,8 @@
-# OpenClaw DM Reporting
+# DM Reporting
 
 This feature adds a repo-native reporting path for rendering the daily DM
-report. It was originally built for OpenClaw to deliver; `dm-report
---post-slack` now offers direct delivery as well. See
+report. `dm-report` prints the report so that any agent or scheduler you
+choose can deliver it; `dm-report --post-slack` offers direct delivery as well. See
 [Direct Slack delivery](#direct-slack-delivery) for why, and for the trade-off
 that change makes against the design intent below.
 
@@ -15,7 +15,8 @@ The repository remains responsible for:
 - computing reporting windows
 - formatting a stable human-readable report
 
-OpenClaw remains responsible for:
+Your delivery agent (any assistant, bot or scheduler that can run a command
+and send a message) remains responsible for:
 
 - deciding when to run the report
 - delivering the message to the user in the active chat channel
@@ -368,7 +369,7 @@ exception text such as `<urlopen error ...>` visible in failure alerts.
 
 ## Recommended operational model
 
-Use this command as the data/report-generation layer, then have OpenClaw trigger it on a schedule and send the returned text to the user.
+Use this command as the data/report-generation layer, then have your preferred agent or scheduler trigger it and send the returned text to the user. Nothing in the report depends on which one you use: it only needs to run `scripts/render_dm_report.sh` (or `dm-report`) and forward what is printed.
 
 ### Source of truth split
 
@@ -381,7 +382,7 @@ Current recommended downloader cadence on macOS launchd:
 - `19:00` Australia/Sydney
 - `23:00` Australia/Sydney
 
-**Reporting cadence** should be owned by OpenClaw:
+**Reporting cadence** should be owned by your delivery agent or scheduler:
 
 - `06:00` Australia/Sydney
 - `19:35` Australia/Sydney
@@ -397,7 +398,7 @@ That preserves a clean separation of concerns:
 
 - downloader repo generates and refreshes data
 - downloader repo renders the report body via `dm-report`
-- OpenClaw handles user messaging and delivery timing
+- your delivery agent handles user messaging and delivery timing
 
 ### Expected semantics
 
