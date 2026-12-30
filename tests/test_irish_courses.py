@@ -124,16 +124,22 @@ def test_an_irish_meeting_the_rule_misses_is_reported_once() -> None:
     assert found.warning() == (
         "⚠️ Results feed: the racecard shows Irish horse racing the feed still "
         "counts as UK (Newcourse); IRISH_COURSES in irish_courses.py needs "
-        "correcting. Irish meetings outside horse racing count as UK (event type "
+        "correcting."
+    )
+    assert found.note() == (
+        "Results feed: Irish meetings outside horse racing count as UK (event type "
         "4339 / Shelbourne Park); the Irish tag covers horse racing only."
     )
 
 
-def test_an_irish_greyhound_meeting_alone_does_not_blame_the_course_list() -> None:
+def test_an_irish_greyhound_meeting_alone_is_noted_not_warned() -> None:
     found = course_list_disagreements(_racecard([("4339", "Limerick 3rd Dec", "IE")]))
 
-    assert found.warning() == (
-        "⚠️ Results feed: Irish meetings outside horse racing count as UK (event "
+    # Nothing can be corrected, so it is a log line, not a warning that
+    # would repeat on every run while the racecard holds the meeting.
+    assert found.warning() is None
+    assert found.note() == (
+        "Results feed: Irish meetings outside horse racing count as UK (event "
         "type 4339 / Limerick); the Irish tag covers horse racing only."
     )
 

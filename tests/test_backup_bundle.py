@@ -1826,3 +1826,37 @@ def test_backup_command_refuses_malformed_retention_before_pruning(
     assert main(["backup"]) == 2
     assert "invalid backup configuration" in capsys.readouterr().out
     assert len(list(dst.glob("cleared_orders_cleaned_*.csv.gz"))) == 3
+
+
+def test_files_that_come_and_go_are_not_stores(tmp_path: Path) -> None:
+    """
+    Once a stray file is in a bundle, its later absence reads as a missing
+    store and every backup after that warns.
+    """
+    from betfair_results_downloader.backup import build_state_bundle
+
+    src = _working_set(tmp_path)
+    (src / ".cache" / ".DS_Store").write_bytes(b"finder")
+    (src / ".cache" / "market_catalogue_event_cache.csv.damaged").write_text("x")
+    bundle = tmp_path / "bundle.tar.gz"
+
+    assert build_state_bundle(src, [], bundle) == []
+    assert sorted(_bundle_members(bundle)) == [
+        ".cache/market_commission.csv",
+        ".cache/venue_tracks.csv",
+    ]
+
+
+def test_a_stray_file_in_an_older_bundle_is_not_expected_back() -> None:
+    """
+    A bundle written before these names stopped counting as stores lists
+    them. Expecting them back would mark every later bundle incomplete.
+    """
+    from betfair_results_downloader.backup import _stores_last_backed_up
+
+    manifest = {
+        "pipeline_state_2026-03-10.tar.gz": {
+            "stores": [".DS_Store", "racecard.csv", "x.csv.damaged", "y.csv.tmp"]
+        }
+    }
+    assert _stores_last_backed_up([manifest]) == {"racecard.csv"}

@@ -20,6 +20,7 @@ All public functions are designed to be called from ``runner.py`` and
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -117,7 +118,9 @@ def read_schedule_state(creds: dict[str, Any]) -> ScheduleStateRow | None:
         return None
 
     try:
-        with conn:
+        # pyodbc's `with conn` commits on exit and leaves the connection
+        # open; closing() is what releases it.
+        with contextlib.closing(conn), conn:
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT UserID, LastCoveredDateUtc, LastCoveredDateLocal, LastCoveredTimezone, "
@@ -239,7 +242,9 @@ WHEN NOT MATCHED THEN
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 """
     try:
-        with conn:
+        # pyodbc's `with conn` commits on exit and leaves the connection
+        # open; closing() is what releases it.
+        with contextlib.closing(conn), conn:
             cursor = conn.cursor()
             cursor.execute(
                 merge_sql,

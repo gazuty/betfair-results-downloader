@@ -431,6 +431,20 @@ def test_prune_drops_only_old_closed_rows() -> None:
     assert ms.prune_closed(frame, now=NOW, keep_days=0).equals(frame)
 
 
+def test_prune_keeps_the_row_of_a_market_the_canonical_still_holds() -> None:
+    """
+    With archiving off the canonical outlives the row; without the row the
+    feed would hold the market back until the next run checked it again.
+    """
+    frame = _frame(
+        _status_row("1.old", "CLOSED", closedObservedUtc="2026-01-01T00:00:00Z"),
+        _status_row("1.gone", "CLOSED", closedObservedUtc="2026-01-01T00:00:00Z"),
+    )
+    canonical = pd.DataFrame({"marketId": ["1.old", "1.other"]}, dtype=str)
+    pruned = ms.prune_closed(frame, now=NOW, keep_days=90, still_held=canonical)
+    assert pruned["marketId"].tolist() == ["1.old"]
+
+
 # -----------------------------
 # persistence
 # -----------------------------
@@ -529,6 +543,41 @@ class TestUpdate:
         assert saved.loc["1.outright", "status"] == "OPEN"
         assert saved.loc["1.outright", "firstPendingUtc"] == "2026-09-06T09:00:00Z"
         assert saved.loc["1.race", "firstPendingUtc"] == ""
+
+    def test_a_run_keeps_an_old_row_for_a_market_still_in_the_canonical(
+        self, tmp_path: Path
+    ) -> None:
+        cache = tmp_path / ".cache"
+        path = ms.resolve_status_path(cache)
+        ms.save_market_status(
+            _frame(
+                _status_row(
+                    "1.kept", "CLOSED", closedObservedUtc="2025-01-01T00:00:00Z"
+                ),
+                _status_row(
+                    "1.gone", "CLOSED", closedObservedUtc="2025-01-01T00:00:00Z"
+                ),
+            ),
+            path,
+        )
+        canonical = pd.DataFrame(
+            {
+                "marketId": ["1.kept", "1.new"],
+                "settledDate": ["2025-01-01T00:00:00Z", "2026-09-06T08:00:00Z"],
+            }
+        )
+
+        ms.update_market_status(
+            client=_FakeClient([]),
+            cache_dir=cache,
+            df_window=pd.DataFrame({"marketId": ["1.new"]}),
+            df_canonical=canonical,
+            now=NOW,
+            sleep_seconds=0,
+        )
+
+        saved = set(ms.load_market_status(path)["marketId"])
+        assert "1.kept" in saved and "1.gone" not in saved
 
     def test_nothing_to_check_touches_nothing(self, tmp_path: Path) -> None:
         client = _FakeClient([])

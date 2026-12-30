@@ -146,3 +146,28 @@ def test_dm_report_reads_a_damaged_csv_and_prints_the_warning(tmp_path, capsys) 
     assert code == 0
     assert "⚠️ 2 bet rows have an unreadable profit (counted as $0.00)" in out
     assert "• *Total: net $12.50*" in out
+
+
+# -----------------------------
+# Settled time
+# -----------------------------
+
+
+def test_a_row_with_an_unreadable_settled_time_is_announced() -> None:
+    frame = _rows(["10.0", "5.0", "2.0"])
+    frame.loc[1, "settledDate"] = ""
+    frame.loc[2, "settledDate"] = "not a date"
+    report = build_daily_dm_report_from_dataframe(frame, report_dt=REPORT_DT)
+    assert report.unreadable_settled_rows == 2
+    assert (
+        "⚠️ 2 bet rows have an unreadable settled time and are left out of "
+        "every figure" in report.text
+    )
+
+
+def test_no_settled_time_line_when_every_row_reads() -> None:
+    report = build_daily_dm_report_from_dataframe(
+        _rows(["10.0", "5.0"]), report_dt=REPORT_DT
+    )
+    assert report.unreadable_settled_rows == 0
+    assert "unreadable settled time" not in report.text

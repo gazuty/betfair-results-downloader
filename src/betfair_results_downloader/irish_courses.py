@@ -123,9 +123,10 @@ class CourseListDisagreements:
         )
 
     def warning(self) -> str | None:
-        """One line for the run's alert; ``None`` when the two agree."""
-        if not self:
-            return None
+        """
+        One line for the run's alert when the course list needs correcting;
+        ``None`` when the racecard and the list agree on horse racing.
+        """
         parts = []
         if self.irish_not_tagged:
             parts.append(
@@ -137,19 +138,29 @@ class CourseListDisagreements:
                 f"the feed tags as Irish courses the racecard places elsewhere "
                 f"({', '.join(self.tagged_not_irish)})"
             )
-        sentences = []
-        if parts:
-            sentences.append(
-                f"{' and '.join(parts)}; IRISH_COURSES in irish_courses.py needs "
-                f"correcting."
-            )
-        if self.irish_other_sport:
-            sentences.append(
-                f"Irish meetings outside horse racing count as UK "
-                f"({', '.join(self.irish_other_sport)}); the Irish tag covers "
-                f"horse racing only."
-            )
-        return f"⚠️ Results feed: {' '.join(sentences)}"
+        if not parts:
+            return None
+        return (
+            f"⚠️ Results feed: {' and '.join(parts)}; IRISH_COURSES in "
+            f"irish_courses.py needs correcting."
+        )
+
+    def note(self) -> str | None:
+        """
+        A line for the log about Irish meetings in a sport the tag does not
+        cover; ``None`` when there are none.
+
+        Not a warning: nothing in the configuration or the course list can
+        change it, and the racecard keeps a bet-on meeting for good, so as
+        a warning it repeated on every run for ever.
+        """
+        if not self.irish_other_sport:
+            return None
+        return (
+            f"Results feed: Irish meetings outside horse racing count as UK "
+            f"({', '.join(self.irish_other_sport)}); the Irish tag covers "
+            f"horse racing only."
+        )
 
 
 def _event_type(value: Any) -> int | None:

@@ -97,7 +97,26 @@ _STAGING_PREFIX = ".backup-"
 # Beside the stores but not stores: lock files, and the "<name>.tmp" or
 # "<name>.<pid>.tmp" a writer fills before renaming it over the store. A
 # half-written one must not be archived, nor its rename read as a loss.
-_NOT_A_STORE_SUFFIXES = frozenset({".lock", ".tmp"})
+# Also a cache moved aside as "<name>.damaged" (downloader_core), which is
+# kept for inspection and then deleted by hand.
+_NOT_A_STORE_SUFFIXES = frozenset({".lock", ".tmp", ".damaged"})
+
+
+def _is_store_name(name: str) -> bool:
+    """
+    Whether a file name under ``.cache`` is one of the pipeline's stores.
+
+    Anything that comes and goes on its own must be left out: once it is
+    in a bundle, its later absence reads as a store that has gone missing,
+    and every backup after that warns. Finder's ``.DS_Store`` did exactly
+    that, so hidden files are not stores either.
+
+    Judged by name so the same rule can be applied to the names an older
+    bundle recorded (see :func:`_stores_last_backed_up`).
+    """
+    return not name.startswith(".") and Path(name).suffix not in _NOT_A_STORE_SUFFIXES
+
+
 _STAGING_MARKER = ".betfair-backup-staging"
 _HASH_CHUNK = 1 << 20
 
@@ -215,7 +234,11 @@ def _stores_last_backed_up(
         }
         if whole:
             stores = cast("list[object]", whole[max(whole)]["stores"])
-            expected.update(str(store) for store in stores)
+            # A bundle written before a name stopped counting as a store
+            # may list it; expecting it back would warn for ever.
+            expected.update(
+                str(store) for store in stores if _is_store_name(str(store))
+            )
     return expected
 
 
@@ -312,7 +335,7 @@ def build_state_bundle(
     of them absent now is a problem: a store that has gone missing would
     otherwise just not be listed, and the bundle would pass for whole.
 
-    Holds every regular file directly under ``.cache`` except lock files,
+    Holds every store directly under ``.cache`` (see :func:`_is_store_name`),
     and each of ``extra_files`` under ``extra/`` with an ``INDEX.json``
     naming the path each came from. Returns what could not
     be included, one line each; a missing extra file is reported rather
@@ -327,9 +350,7 @@ def build_state_bundle(
     cache_dir = results_csv_dir / CACHE_DIRNAME
     try:
         stores = sorted(
-            f
-            for f in cache_dir.iterdir()
-            if f.is_file() and f.suffix not in _NOT_A_STORE_SUFFIXES
+            f for f in cache_dir.iterdir() if f.is_file() and _is_store_name(f.name)
         )
     except OSError as exc:
         # Including a directory that is not there: a bundle with no stores
