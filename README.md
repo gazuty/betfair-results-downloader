@@ -78,7 +78,7 @@ Run as `betfair-results <command>`. Full options and exit codes are in the [CLI 
 - [Azure SQL publishing](docs/azure.md): safety gates, sync model and schema maintenance
 - [Troubleshooting](docs/troubleshooting.md): common warnings and errors
 - [Architecture](docs/architecture.md): how a run works, features and repository layout
-- [DM reporting](docs/openclaw-dm-reporting.md): report design, windows and delivery
+- [DM reporting](docs/dm-reporting.md): report design, windows and delivery
 - [Security policy](SECURITY.md): how to report a vulnerability
 
 ## Safety Notes

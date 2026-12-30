@@ -44,8 +44,8 @@ python -m betfair_results_downloader run
 4. Downloads cleared orders using cert-based auth (chunked by `schedule.chunk_days`; chunk windows are half-open and contiguous so no instant falls between chunks).
 5. Enriches with market catalogue (uses cache, timeout retry; enrichment failure is non-fatal — CSVs are still written).
 6. Writes canonical + gzip snapshot CSVs, archives rows older than `user.canonical_archive_months`, and prunes snapshots beyond `user.snapshot_retention_days`.
-7. Checks per-market settlement status via `listMarketBook` and updates `<results_csv_dir>/.cache/market_settlement_status.csv` — this is what lets `dm-report` hold back partially settled outrights (see [Enrichment cache](outputs.md#enrichment-cache-results_csv_dircache) and `docs/openclaw-dm-reporting.md`). Non-fatal: a failure is announced as a warning and the run continues, with the report treating that window's markets as fully settled until the next run re-checks them.
-8. Reads per-market commission via `listClearedOrders` (grouped by market) for the run's window, plus a re-query of every market ever seen pending whose figure is not yet final, and updates `<results_csv_dir>/.cache/market_commission.csv` — this is what lets `dm-report` show commission and net alongside gross (see [Enrichment cache](outputs.md#enrichment-cache-results_csv_dircache) and `docs/openclaw-dm-reporting.md`). Non-fatal: a failure is announced as a warning and the run continues, with the report showing that window's markets as commission unknown until a later run re-reads them (recent markets missing from the store are re-read by id on every run).
+7. Checks per-market settlement status via `listMarketBook` and updates `<results_csv_dir>/.cache/market_settlement_status.csv` — this is what lets `dm-report` hold back partially settled outrights (see [Enrichment cache](outputs.md#enrichment-cache-results_csv_dircache) and `docs/dm-reporting.md`). Non-fatal: a failure is announced as a warning and the run continues, with the report treating that window's markets as fully settled until the next run re-checks them.
+8. Reads per-market commission via `listClearedOrders` (grouped by market) for the run's window, plus a re-query of every market ever seen pending whose figure is not yet final, and updates `<results_csv_dir>/.cache/market_commission.csv` — this is what lets `dm-report` show commission and net alongside gross (see [Enrichment cache](outputs.md#enrichment-cache-results_csv_dircache) and `docs/dm-reporting.md`). Non-fatal: a failure is announced as a warning and the run continues, with the report showing that window's markets as commission unknown until a later run re-reads them (recent markets missing from the store are re-read by id on every run).
 9. Captures the forward racecard (see [`racecard`](#racecard)) so racing markets settling before the next run keep their full names. Non-fatal: a failure is announced as a warning.
 10. Rebuilds the results feed (`market_results.csv` and its meta, see [Outputs](outputs.md#outputs)) from the files the steps above left on disk. Non-fatal: on failure, or when this run's settlement-status check failed, the previous feed is kept and the run carries a warning.
 11. Optionally publishes to Azure SQL (see [Azure Publish Safety Gates — Scheduled Mode](azure.md#azure-publish-safety-gates--scheduled-mode)). A failed publish records the run as `partial`, never as published.
@@ -213,7 +213,7 @@ python -m betfair_results_downloader dm-report --post-slack
 `--post-slack` reads `~/.betfair/slack.json` (falling back to a `slack` section
 in credentials.json) and posts failures as well as successes, so a broken
 scheduled run is announced rather than failing silently. See
-`docs/openclaw-dm-reporting.md` for configuration.
+`docs/dm-reporting.md` for configuration.
 
 Behavior:
 
@@ -222,14 +222,14 @@ Behavior:
 - is written for Slack: bold title and section headings, a bold Total line, and the title and timestamp together on the first line so a push notification says which report it is
 - covers **all sports** — Horses and Greyhounds are always shown (even at `$0.00`), followed by one line per other sport with a settlement in the window, ordered by absolute profit
 - every line leads with **net**, then gross and commission in brackets — `commission` is what Betfair actually charged the market (read via `listClearedOrders` grouped by market, since commission is a whole-market charge with no per-bet figure to show); the percentage is commission divided by gross profit for that sport and period, shown as `n/a` when gross is zero or a loss, or when any market in that line is commission unknown
-- holds markets that Betfair has only partially settled out of every total, and summarizes them in a final "Pending" section instead — see [Settlement status gating](openclaw-dm-reporting.md#settlement-status-gating)
-- when a window has markets with no trustworthy commission figure yet, adds a line saying how many and that they are counted as $0.00 — see [Commission](openclaw-dm-reporting.md#commission)
-- with `report.breakouts` set in `credentials.json`, adds a section per breakout after Pending: a named subset of bets (by event type, side and order type) with bets, winners, gross, estimated commission and net for Today, Yesterday, Week to date, Month to date and Year to date — see [Breakouts](openclaw-dm-reporting.md#breakouts)
+- holds markets that Betfair has only partially settled out of every total, and summarizes them in a final "Pending" section instead — see [Settlement status gating](dm-reporting.md#settlement-status-gating)
+- when a window has markets with no trustworthy commission figure yet, adds a line saying how many and that they are counted as $0.00 — see [Commission](dm-reporting.md#commission)
+- with `report.breakouts` set in `credentials.json`, adds a section per breakout after Pending: a named subset of bets (by event type, side and order type) with bets, winners, gross, estimated commission and net for Today, Yesterday, Week to date, Month to date and Year to date — see [Breakouts](dm-reporting.md#breakouts)
 - prefers the exact canonical CSV `cleared_orders_cleaned.csv` when present
 - with `--csv PATH`, looks for the settlement status file at `<directory of PATH>/.cache/market_settlement_status.csv` and the commission store at `<directory of PATH>/.cache/market_commission.csv`; either being unreadable is logged and treated as absent
 - prints the exact report body intended for user-facing delivery
 
-See `docs/openclaw-dm-reporting.md` for the design rationale, the recommended split between launchd downloader cadence and OpenClaw report cadence, and the expected semantics of the 6:00 am versus 7:35 pm report.
+See `docs/dm-reporting.md` for the design rationale, the recommended split between launchd downloader cadence and report cadence, and the expected semantics of the 6:00 am versus 7:35 pm report.
 
 ## `schedule`
 
@@ -240,9 +240,9 @@ Manages the platform scheduled job that runs `betfair-results run` automatically
 For this deployment, the recommended production model is:
 
 - use the OS scheduler (for example macOS launchd) for downloader cadence
-- use a launchd agent running `dm-report --post-slack` for user-facing DM report cadence (OpenClaw remains supported for agent-delivered reports)
+- use a launchd agent running `dm-report --post-slack` for user-facing DM report cadence (or have an agent of your choice run `dm-report` and deliver the text)
 
-The built-in `schedule` command remains available, but it is not the preferred production control plane for the current OpenClaw reporting setup.
+The built-in `schedule` command installs and manages the download jobs; report delivery is scheduled separately, as above.
 
 ```bash
 python -m betfair_results_downloader schedule install

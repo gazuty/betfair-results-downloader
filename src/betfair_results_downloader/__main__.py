@@ -13,7 +13,7 @@ Subcommands:
   backup        — back the working set up now, or verify the backups
   audit         — report missing settled-date gaps in the canonical CSV
   schedule      — install/uninstall/status/logs for the platform scheduled jobs
-  dm-report     — render the OpenClaw daily DM report from local CSV results
+  dm-report     — render the daily DM report from local CSV results
 """
 
 from __future__ import annotations
@@ -1524,7 +1524,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     dm = sub.add_parser(
         "dm-report",
-        help="Render the OpenClaw daily DM report from local results CSV.",
+        help="Render the daily DM report from local results CSV.",
     )
     dm.add_argument(
         "--at",
