@@ -413,11 +413,19 @@ def _backs_up_no_orders(creds: dict[str, Any]) -> bool:
     full copy of the canonical file rewritten every run), so this pairing
     produces backups that report success and contain no dated orders.
     """
-    from .paths import resolve_backup_dirs
-
     user = creds.get("user")
-    uncompressed = isinstance(user, dict) and user.get("compress_snapshots") is False
-    return uncompressed and bool(resolve_backup_dirs(creds))
+    if not (isinstance(user, dict) and user.get("compress_snapshots") is False):
+        return False
+    # Read from the raw settings: resolving the paths can raise (a "~name"
+    # for a user that does not exist), and a warning must never be the
+    # reason validation fails.
+    paths_cfg = creds.get("paths")
+    if not isinstance(paths_cfg, dict):
+        return False
+    listed = paths_cfg.get("backup_dirs")
+    candidates = [paths_cfg.get("backup_dir")]
+    candidates.extend(listed if isinstance(listed, list) else [])
+    return any(isinstance(item, str) and item.strip() for item in candidates)
 
 
 def load_credentials(path: Path | None = None) -> dict[str, Any]:

@@ -355,12 +355,38 @@ def _installed_times() -> list[str]:
     )
 
 
-def _is_loaded(label: str) -> bool:
-    """Whether launchd currently has a job with exactly this label loaded."""
+def _is_loaded(label: str) -> bool | None:
+    """
+    Whether launchd has a job with exactly this label loaded.
+
+    None when ``launchctl list`` itself failed: an empty listing from a
+    failed command must not be read as "the job is gone".
+    """
     result = subprocess.run(
         ["launchctl", "list"], capture_output=True, text=True, check=False
     )
+    if result.returncode != 0:
+        return None
     return any(line.split()[-1:] == [label] for line in result.stdout.splitlines())
+
+
+# How long an uninstall waits for launchd to finish tearing a job down. A
+# job caught mid-run is still listed for a moment after a successful
+# bootout; calling that a failure would be false and would stop
+# `schedule uninstall && schedule install` halfway.
+UNLOAD_WAIT_SECONDS = 10.0
+UNLOAD_POLL_SECONDS = 1.0
+
+
+def _still_loaded_after_waiting(label: str) -> bool | None:
+    """The job's state once launchd has had time to let go of it."""
+    waited = 0.0
+    while True:
+        loaded = _is_loaded(label)
+        if not loaded or waited >= UNLOAD_WAIT_SECONDS:
+            return loaded
+        time.sleep(UNLOAD_POLL_SECONDS)
+        waited += UNLOAD_POLL_SECONDS
 
 
 def _remove_job(label: str, plist_path: Path, dry_run: bool) -> dict[str, Any]:
@@ -372,16 +398,27 @@ def _remove_job(label: str, plist_path: Path, dry_run: bool) -> dict[str, Any]:
     loaded afterwards: if it is, it will keep firing until logout, and
     reporting "uninstalled" would be false. The plist is removed regardless,
     so the job cannot come back at the next login.
+
+    A job can be loaded with no plist (the file was deleted by hand, or an
+    earlier uninstall removed it and then failed), so a missing plist alone
+    does not mean there is nothing to do.
     """
-    if not plist_path.exists():
-        return {
-            "ok": True,
-            "message": f"Plist not found at {plist_path} — nothing to uninstall.",
-        }
     if dry_run:
+        # A dry run asks launchd nothing and changes nothing.
+        if not plist_path.exists():
+            return {
+                "ok": True,
+                "message": f"Plist not found at {plist_path} — nothing to uninstall.",
+            }
         return {
             "ok": True,
             "message": f"Dry run: would unload {label} and remove {plist_path}.",
+        }
+
+    if not plist_path.exists() and _is_loaded(label) is False:
+        return {
+            "ok": True,
+            "message": f"Plist not found at {plist_path} — nothing to uninstall.",
         }
 
     target = f"gui/{_get_gui_uid()}/{label}"
@@ -393,7 +430,17 @@ def _remove_job(label: str, plist_path: Path, dry_run: bool) -> dict[str, Any]:
     )
     plist_path.unlink(missing_ok=True)
 
-    if _is_loaded(label):
+    loaded = _still_loaded_after_waiting(label)
+    if loaded is None:
+        return {
+            "ok": False,
+            "message": (
+                f"FAIL: removed {plist_path}, but 'launchctl list' failed, so "
+                f"it could not be confirmed that {label} is unloaded. Check "
+                f"with: launchctl print {target}"
+            ),
+        }
+    if loaded:
         detail = (bootout.stderr or "").strip() or f"exit {bootout.returncode}"
         return {
             "ok": False,
@@ -647,7 +694,10 @@ class LaunchdInstaller:
     def retry_status(self) -> dict[str, Any]:
         """Whether the retry job is installed and loaded."""
         installed = RETRY_PLIST_PATH.exists()
-        return {"installed": installed, "loaded": installed and _is_loaded(RETRY_LABEL)}
+        return {
+            "installed": installed,
+            "loaded": installed and bool(_is_loaded(RETRY_LABEL)),
+        }
 
     def openssl_guard_status(self) -> list[str]:
         """
@@ -665,7 +715,7 @@ class LaunchdInstaller:
         installed = RACECARD_PLIST_PATH.exists()
         return {
             "installed": installed,
-            "loaded": installed and _is_loaded(RACECARD_LABEL),
+            "loaded": installed and bool(_is_loaded(RACECARD_LABEL)),
         }
 
     def status(self) -> dict[str, Any]:

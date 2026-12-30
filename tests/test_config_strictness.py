@@ -594,3 +594,13 @@ def test_no_backup_warning_without_both_halves(
     creds["paths"]["backup_dirs"] = backup_dirs
     result = validate_credentials(creds)
     assert not any("no order snapshots" in w for w in result.warnings)
+
+
+def test_the_backup_warning_never_fails_validation_on_an_unresolvable_path(
+    tmp_path: Path,
+) -> None:
+    """Expanding "~name" for an unknown user raises; the warning must not."""
+    creds = _valid(tmp_path, user={"compress_snapshots": False})
+    creds["paths"]["backup_dirs"] = ["~no-such-user-here/backup"]
+    result = validate_credentials(creds)
+    assert any("no order snapshots" in w for w in result.warnings)

@@ -740,7 +740,7 @@ def build_market_results(
             f"unknown commission, the oldest settled {oldest_unknown_hours:.0f}h "
             f"ago; they stay off the dashboard until a run reads their commission. "
             f"Scheduled runs retry markets settled in the last "
-            f"{DEFAULT_RECENT_DAYS} days; for older ones run "
+            f"{DEFAULT_RECENT_DAYS} days and any seen pending; for others run "
             f"'betfair-results backfill-commission --from YYYY-MM-DD --to "
             f"YYYY-MM-DD' over the days they settled."
         )

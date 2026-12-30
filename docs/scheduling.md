@@ -32,6 +32,8 @@
 
    ```bash
    python -m betfair_results_downloader schedule uninstall
+   python -m betfair_results_downloader schedule uninstall-retry      # if installed
+   python -m betfair_results_downloader schedule uninstall-racecard   # if installed
    ```
 
 ## Scheduler timezone and coverage semantics

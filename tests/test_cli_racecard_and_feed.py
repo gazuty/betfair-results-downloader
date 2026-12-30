@@ -7,6 +7,8 @@ import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from betfair_results_downloader.__main__ import main
 from betfair_results_downloader.config import ScheduleConfig
 from betfair_results_downloader.market_results import FEED_FILENAME, META_FILENAME
@@ -289,32 +291,35 @@ def test_schedule_dispatches_the_retry_actions_and_reports_the_job(
     )
 
 
-def test_uninstall_needs_no_credentials(tmp_path, capsys, monkeypatch) -> None:
+class _FullInstaller(_FakeInstaller):
+    def uninstall(self):
+        self.calls.append("uninstall")
+        return {"ok": True, "message": "uninstalled scheduler"}
+
+
+@pytest.mark.parametrize(
+    "action", ["uninstall", "uninstall-retry", "uninstall-racecard"]
+)
+def test_uninstall_needs_no_credentials(action: str, monkeypatch) -> None:
     """A broken configuration must never stop a job being switched off."""
 
-    def no_credentials():
+    def no_credentials(*_args, **_kwargs):
         raise AssertionError("uninstall must not read credentials.json")
 
     monkeypatch.setattr(
         "betfair_results_downloader.__main__._load_creds_and_schedule",
         no_credentials,
     )
-    fake = _FakeInstaller()
+    fake = _FullInstaller()
     monkeypatch.setattr(
         "betfair_results_downloader.scheduler.installers.get_installer", lambda: fake
     )
-    assert main(["schedule", "uninstall-retry"]) == 0
-    assert main(["schedule", "uninstall-racecard"]) == 0
-    assert fake.calls == ["uninstall_retry", "uninstall_racecard"]
+    assert main(["schedule", action]) == 0
+    assert fake.calls == [action.replace("-", "_")]
 
 
 def test_uninstall_names_the_jobs_it_leaves_installed(capsys, monkeypatch) -> None:
-    class _Installer(_FakeInstaller):
-        def uninstall(self):
-            self.calls.append("uninstall")
-            return {"ok": True, "message": "uninstalled scheduler"}
-
-    fake = _Installer()
+    fake = _FullInstaller()
     monkeypatch.setattr(
         "betfair_results_downloader.scheduler.installers.get_installer", lambda: fake
     )
@@ -339,6 +344,8 @@ def test_uninstall_fails_when_launchd_keeps_the_job(tmp_path, monkeypatch) -> No
         return subprocess.CompletedProcess(args, 0, listing, "")
 
     monkeypatch.setattr(launchd.subprocess, "run", fake_run)
+    waits: list[float] = []
+    monkeypatch.setattr(launchd.time, "sleep", waits.append)
     target = tmp_path / "retry.plist"
     target.write_bytes(b"x")
     with patch.object(launchd, "RETRY_PLIST_PATH", target):
@@ -348,6 +355,13 @@ def test_uninstall_fails_when_launchd_keeps_the_job(tmp_path, monkeypatch) -> No
     assert "Input/output error" in result["message"]
     assert "launchctl bootout" in result["message"]
     assert not target.exists(), "the plist goes so the job cannot return at login"
+    assert sum(waits) == launchd.UNLOAD_WAIT_SECONDS, "it waits before giving up"
+
+    # Running it again must not call the still-loaded job "nothing to
+    # uninstall" just because the first attempt removed the plist.
+    with patch.object(launchd, "RETRY_PLIST_PATH", target):
+        again = launchd.LaunchdInstaller().uninstall_retry()
+    assert again["ok"] is False
 
 
 def test_uninstall_tolerates_a_bootout_failure_when_the_job_was_not_loaded(
@@ -376,3 +390,39 @@ def test_a_label_that_only_starts_the_same_is_not_this_job(monkeypatch) -> None:
     )
     assert launchd._is_loaded(launchd.LABEL) is False
     assert launchd._is_loaded(f"{launchd.LABEL}.retry") is True
+
+
+def test_uninstall_waits_for_a_job_caught_mid_run(tmp_path, monkeypatch) -> None:
+    """launchd lists a running job for a moment after a successful bootout."""
+    listings = [f"123\t0\t{launchd.LABEL}\n", f"123\t0\t{launchd.LABEL}\n", ""]
+
+    def fake_run(args, **_kw):
+        if args[:2] == ["launchctl", "list"]:
+            return subprocess.CompletedProcess(args, 0, listings.pop(0), "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(launchd.subprocess, "run", fake_run)
+    waits: list[float] = []
+    monkeypatch.setattr(launchd.time, "sleep", waits.append)
+    target = tmp_path / "scheduler.plist"
+    target.write_bytes(b"x")
+    with patch.object(launchd, "PLIST_PATH", target):
+        result = launchd.LaunchdInstaller().uninstall()
+    assert result["ok"] is True
+    assert len(waits) == 2
+
+
+def test_uninstall_does_not_claim_success_when_the_listing_fails(
+    tmp_path, monkeypatch
+) -> None:
+    def fake_run(args, **_kw):
+        code = 1 if args[:2] == ["launchctl", "list"] else 0
+        return subprocess.CompletedProcess(args, code, "", "")
+
+    monkeypatch.setattr(launchd.subprocess, "run", fake_run)
+    target = tmp_path / "scheduler.plist"
+    target.write_bytes(b"x")
+    with patch.object(launchd, "PLIST_PATH", target):
+        result = launchd.LaunchdInstaller().uninstall()
+    assert result["ok"] is False
+    assert "could not be confirmed" in result["message"]
