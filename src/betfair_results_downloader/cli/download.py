@@ -13,7 +13,7 @@ def cmd_backfill(args: argparse.Namespace) -> int:
     Manual backfill for an explicit date range.
 
     Downloads/enriches/writes CSV for [--from, --to]. Does not update
-    scheduler coverage dates (UTC or local) or write a success marker.
+    scheduler coverage dates (UTC or local).
 
     Exit codes: 0=success, 1=failure or a partial result (for example the
     CSV was written but the Azure publish failed), 2=bad arguments or

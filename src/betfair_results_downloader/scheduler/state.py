@@ -11,9 +11,6 @@ Storage mechanisms:
 
 2. **``run_history.jsonl``** — append-only local log of every run attempt.
 
-3. **Marker files** — zero-byte files used for lightweight operational audit.
-   These are no longer used to suppress later intraday scheduled runs.
-
 All public functions are designed to be called from ``runner.py`` and
 ``gap_detector.py``; they never crash the caller on transient failures.
 """

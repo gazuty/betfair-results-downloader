@@ -449,9 +449,8 @@ def fetch_cleared_orders_df_range(
             all_rows.extend(_extract_item_description_fields(row) for row in batch)
             indexrecord += page_size
             # Honour an explicit "no more pages"; an absent key falls back
-            # to paginating until an empty page rather than
-            # guessing, so a response missing the field cannot truncate a
-            # download.
+            # to paginating until an empty page rather than guessing, so a
+            # response missing the field cannot truncate a download.
             if data.get("moreAvailable") is False:
                 break
         else:

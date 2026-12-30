@@ -84,11 +84,10 @@ def test_missing_azure_section_entirely() -> None:
     assert apply_azure_state_outcome(_success(), {}, False).status == "success"
 
 
-def test_downgraded_run_is_no_longer_success_for_marker_purposes() -> None:
+def test_a_run_whose_state_write_failed_is_no_longer_a_success() -> None:
     """
-    The success markers are written only while status == "success". A
-    downgraded run exits 1, alerts, and is recorded as partial, so a success
-    marker for the same day would contradict every other signal.
+    A downgraded run exits 1, alerts, and is recorded as partial; a run
+    whose state was written stays a success.
     """
     result = apply_azure_state_outcome(_success(), CONFIGURED, state_written=False)
     assert result.status != "success"

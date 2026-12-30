@@ -46,7 +46,7 @@ python -m betfair_results_downloader run
 10. Rebuilds the results feed (`market_results.csv` and its meta, see [Outputs](outputs.md#outputs)) from the files the steps above left on disk. Non-fatal: on failure, or when this run's settlement-status check failed, the previous feed is kept and the run carries a warning.
 11. Backs up to every configured target (see [Backups](outputs.md#backups)). Skipped when the download returned no rows. Non-fatal: a failure is a warning.
 12. Optionally publishes to Azure SQL (see [Azure Publish Safety Gates — Scheduled Mode](azure.md#azure-publish-safety-gates--scheduled-mode)). A failed publish records the run as `partial`, never as published.
-13. On success: upserts `dbo.ScheduleState` with both UTC and scheduler-local coverage dates plus the latest confirmed settled timestamp (monotonic — an empty download keeps the previous checkpoint), writes audit markers, appends to `run_history.jsonl`. Failed runs are also recorded in `run_history.jsonl`.
+13. On success: upserts `dbo.ScheduleState` with both UTC and scheduler-local coverage dates plus the latest confirmed settled timestamp (monotonic — an empty download keeps the previous checkpoint) and appends to `run_history.jsonl`. Failed runs are also recorded in `run_history.jsonl`.
 
 `run` posts to Slack when it fails, is partial, succeeds with a warning, or recovers after failures. `--no-post-slack` turns that off for this run. Slack settings: see [Direct Slack delivery](dm-reporting.md#direct-slack-delivery).
 

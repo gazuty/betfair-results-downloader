@@ -337,8 +337,9 @@ def validate_credentials(creds: dict[str, Any]) -> CredentialValidation:
     errors.extend(user_errors)
     warnings.extend(user_warnings)
 
-    # Results directory: required, there is no fallback location. Rejecting it here gives download commands their documented
-    # exit 2 for bad configuration instead of a mid-run failure.
+    # Results directory: required, there is no fallback location. Rejecting
+    # it here gives download commands their documented exit 2 for bad
+    # configuration instead of a mid-run failure.
     paths_cfg = creds.get("paths")
     if paths_cfg is None:
         paths_cfg = {}
