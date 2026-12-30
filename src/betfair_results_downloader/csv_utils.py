@@ -199,8 +199,7 @@ def update_csv_with_new_data(
     if path.exists():
         # dtype=str is load-bearing, not a style choice. With inferred types
         # pandas reads marketId ("1.251500100") as float64 and writes it back
-        # as "1.2515001", permanently destroying trailing digits -- about
-        # one row in twelve of a canonical written that way. keep_default_na=False stops
+        # as "1.2515001", permanently destroying trailing digits. keep_default_na=False stops
         # empty strings becoming NaN and then the literal "nan" on write.
         existing = pd.read_csv(path, dtype=str, keep_default_na=False)
         existing_keys = betid_keys(existing)

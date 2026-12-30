@@ -225,7 +225,7 @@ def test_empty_download_still_requeries_pending_markets(tmp_path: Path) -> None:
     client = MagicMock()
     client.betting.list_market_book.return_value = []  # absent: closed now
     client.betting.list_cleared_orders.return_value = {
-        "clearedOrders": [_grouped("1.247000555", 11.19, 0.6)],
+        "clearedOrders": [_grouped("1.247000555", 11.0, 0.6)],
         "moreAvailable": False,
     }
     empty = DownloadResult(

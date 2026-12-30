@@ -171,7 +171,7 @@ def test_snapshot_is_byte_identical_to_the_canonical(results_dir) -> None:
 def test_update_csv_returns_the_frame_it_wrote(tmp_path) -> None:
     """
     The frame is returned so callers need not read back the file just
-    written; that reload costs ~3s per run on the live canonical.
+    written; that reload costs seconds per run on a large canonical.
     """
     from betfair_results_downloader.csv_utils import update_csv_with_new_data
 

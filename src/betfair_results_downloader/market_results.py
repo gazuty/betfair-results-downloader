@@ -146,8 +146,8 @@ STATUS_REQUIRED_DAYS = 14
 
 
 # Betfair settles a market's bets and marks the market CLOSED a little
-# apart: on the live store, races whose bets settled at 22:58 were still
-# open to the 23:00 run. A last leg settled this long before the market was
+# apart: a race whose bets settled two minutes before a run can still be
+# open to that run. A last leg settled this long before the market was
 # last seen open is still taken as its settlement (see _settled_times).
 SETTLEMENT_LAG = pd.Timedelta(hours=1)
 

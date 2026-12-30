@@ -218,7 +218,7 @@ commission-free.
 
 ## Breakouts
 
-A breakout reports a named subset of bets on its own lines, after Pending, so one staking rule can be followed apart from the rest of the account. Breakouts are defined in `credentials.json`, never in code, and the report shows none unless at least one is configured:
+A breakout reports a named subset of bets on its own lines, after Pending, so one group of bets can be followed apart from the rest of the account. Breakouts are defined in `credentials.json`, never in code, and the report shows none unless at least one is configured:
 
 ```json
 "report": {

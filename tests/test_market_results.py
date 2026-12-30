@@ -164,7 +164,7 @@ def test_a_partially_settled_market_is_held_until_it_closes_then_counted_once() 
             "1",
             "1.200",
             "3",
-            "2026-03-12T13:43:05.000Z",
+            "2026-03-12T13:40:00.000Z",
             "130.00",
             "Invented Open 2026",
             "Winner",
@@ -173,7 +173,7 @@ def test_a_partially_settled_market_is_held_until_it_closes_then_counted_once() 
             "2",
             "1.200",
             "3",
-            "2026-03-15T22:19:26.000Z",
+            "2026-03-15T22:20:00.000Z",
             "-140.00",
             "Invented Open 2026",
             "Winner",
@@ -184,7 +184,7 @@ def test_a_partially_settled_market_is_held_until_it_closes_then_counted_once() 
             (
                 "1.200",
                 "3",
-                "2026-03-15T22:19:26.000Z",
+                "2026-03-15T22:20:00.000Z",
                 "2",
                 "-10.00",
                 "0.00",
@@ -213,8 +213,8 @@ def test_a_partially_settled_market_is_held_until_it_closes_then_counted_once() 
     # inside one run interval of the close being observed (this row predates
     # lastPendingUtc), not at the run that noticed.
     assert row["netProfit"] == -10.00
-    assert row["settledUtc"] == "2026-03-15T22:19:26Z"
-    assert row["settledLocal"] == "2026-03-16 09:19:26"
+    assert row["settledUtc"] == "2026-03-15T22:20:00Z"
+    assert row["settledLocal"] == "2026-03-16 09:20:00"
 
 
 def test_an_outright_whose_last_leg_is_days_older_than_its_close_appears_at_the_close() -> (
@@ -225,14 +225,14 @@ def test_an_outright_whose_last_leg_is_days_older_than_its_close_appears_at_the_
     # says nothing about when it closed, and dating it there would put it
     # back in a week already published.
     legs = [
-        ("1", "1.200", "3", "2026-03-12T13:43:05.000Z", "-10.00", "Players", "Winner")
+        ("1", "1.200", "3", "2026-03-12T13:40:00.000Z", "-10.00", "Players", "Winner")
     ]
     store = _store(
         [
             (
                 "1.200",
                 "3",
-                "2026-03-12T13:43:05.000Z",
+                "2026-03-12T13:40:00.000Z",
                 "1",
                 "-10.00",
                 "0.00",
@@ -254,7 +254,7 @@ def test_a_leg_settled_after_the_first_look_but_days_before_the_close_does_not_d
     # Seen open on the 12th, a second runner eliminated on the 13th, closed
     # on the 16th: still an outright that finished days after its last leg.
     legs = [
-        ("1", "1.200", "3", "2026-03-12T13:43:05.000Z", "-5.00", "Players", "Winner"),
+        ("1", "1.200", "3", "2026-03-12T13:40:00.000Z", "-5.00", "Players", "Winner"),
         ("2", "1.200", "3", "2026-03-13T22:00:00.000Z", "-5.00", "Players", "Winner"),
     ]
     store = _store(
@@ -431,18 +431,34 @@ def test_a_race_caught_mid_settlement_keeps_its_real_settled_time() -> None:
     race with that run's time (23:00 one day became 06:00 the next).
     """
     legs = [
-        ("1", "1.300", "7", "2026-10-02T22:40:00.000Z", "0.00", "09:45 Taree", "Win"),
-        ("2", "1.300", "7", "2026-10-02T23:51:10.000Z", "27.48", "09:45 Taree", "Win"),
+        (
+            "1",
+            "1.300",
+            "7",
+            "2026-10-02T22:40:00.000Z",
+            "0.00",
+            "09:45 Sometrack",
+            "Win",
+        ),
+        (
+            "2",
+            "1.300",
+            "7",
+            "2026-10-02T23:50:00.000Z",
+            "27.50",
+            "09:45 Sometrack",
+            "Win",
+        ),
     ]
     store = _store(
         [
             (
                 "1.300",
                 "7",
-                "2026-10-02T23:51:10.000Z",
+                "2026-10-02T23:50:00.000Z",
                 "2",
-                "27.48",
-                "1.98",
+                "27.50",
+                "2.00",
                 "2026-10-03T09:01:00Z",
             )
         ]
@@ -455,18 +471,18 @@ def test_a_race_caught_mid_settlement_keeps_its_real_settled_time() -> None:
                 (
                     "1.300",
                     "CLOSED",
-                    "2026-10-02T23:00:20Z",
-                    "2026-10-03T09:00:28Z",
-                    "2026-10-02T23:00:20Z",
+                    "2026-10-02T23:00:00Z",
+                    "2026-10-03T09:00:00Z",
+                    "2026-10-02T23:00:00Z",
                 )
             ]
         ),
     )
     row = result.feed.iloc[0]
-    assert row["settledUtc"] == "2026-10-02T23:51:10Z"
+    assert row["settledUtc"] == "2026-10-02T23:50:00Z"
     assert (row["grossProfit"], row["commission"], row["netProfit"]) == (
-        27.48,
-        1.98,
+        27.5,
+        2.0,
         25.5,
     )
 
@@ -516,24 +532,24 @@ def test_a_zero_commission_above_15_cents_stays_held_however_late_it_is_read() -
                 "1",
                 "1.500",
                 "7",
-                "2026-10-28T04:12:07.000Z",
+                "2026-10-28T04:10:00.000Z",
                 "412.00",
-                "15:12 Bendigo",
+                "15:10 Bendigo",
                 "Win",
             )
         ]
     )
-    status = _status([("1.500", "CLOSED", "", "2026-10-28T08:00:20Z")])
+    status = _status([("1.500", "CLOSED", "", "2026-10-28T08:00:00Z")])
     store = _store(
         [
             (
                 "1.500",
                 "7",
-                "2026-10-28T04:12:07.000Z",
+                "2026-10-28T04:10:00.000Z",
                 "24",
                 "412.00",
                 "0.00",
-                "2026-11-10T22:00:21Z",
+                "2026-11-10T22:00:00Z",
             )
         ]
     )
@@ -551,9 +567,9 @@ def test_a_small_zero_confirmed_after_settlement_is_published() -> None:
                 "1",
                 "1.200000111",
                 "7",
-                "2026-10-28T04:12:07.000Z",
+                "2026-10-28T04:10:00.000Z",
                 "0.11",
-                "15:12 Bendigo",
+                "15:10 Bendigo",
                 "Win",
             )
         ]
@@ -563,11 +579,11 @@ def test_a_small_zero_confirmed_after_settlement_is_published() -> None:
             (
                 "1.200000111",
                 "7",
-                "2026-10-28T04:12:07.000Z",
+                "2026-10-28T04:10:00.000Z",
                 "24",
                 "0.11",
                 "0.00",
-                "2026-11-10T22:00:21Z",
+                "2026-11-10T22:00:00Z",
             )
         ]
     )
@@ -578,7 +594,7 @@ def test_a_small_zero_confirmed_after_settlement_is_published() -> None:
 
 def test_a_zero_on_a_market_that_was_ever_pending_stays_unknown() -> None:
     bets = _bets(
-        [("1", "1.400", "2", "2026-10-28T04:12:07.000Z", "5.0", "Open 2026", "Winner")]
+        [("1", "1.400", "2", "2026-10-28T04:10:00.000Z", "5.0", "Open 2026", "Winner")]
     )
     status = _status(
         [("1.400", "CLOSED", "2026-10-01T00:00:00Z", "2026-10-28T08:00:00Z")]
@@ -588,7 +604,7 @@ def test_a_zero_on_a_market_that_was_ever_pending_stays_unknown() -> None:
             (
                 "1.400",
                 "2",
-                "2026-10-28T04:12:07.000Z",
+                "2026-10-28T04:10:00.000Z",
                 "1",
                 "5.00",
                 "0.00",
@@ -608,7 +624,7 @@ def test_betfairs_whole_market_gross_wins_over_the_canonical_sum() -> None:
                 "1",
                 "1.200000222",
                 "7",
-                "2026-10-24T18:55:30.000Z",
+                "2026-10-24T18:55:00.000Z",
                 "-2.0",
                 "05:48 Sometrack",
                 "Win",
@@ -617,7 +633,7 @@ def test_betfairs_whole_market_gross_wins_over_the_canonical_sum() -> None:
                 "2",
                 "1.200000222",
                 "7",
-                "2026-10-24T19:05:38.000Z",
+                "2026-10-24T19:05:00.000Z",
                 "-2.0",
                 "05:48 Sometrack",
                 "Win",
@@ -629,7 +645,7 @@ def test_betfairs_whole_market_gross_wins_over_the_canonical_sum() -> None:
             (
                 "1.200000222",
                 "7",
-                "2026-10-24T19:05:38.000Z",
+                "2026-10-24T19:05:00.000Z",
                 "1",
                 "-2.00",
                 "0.00",
@@ -651,8 +667,8 @@ def test_a_float_damaged_market_id_is_spelled_as_betfair_spells_it() -> None:
                 "1",
                 "1.20000033",
                 "1",
-                "2026-01-18T12:37:43.000Z",
-                "-44.0",
+                "2026-01-18T12:30:00.000Z",
+                "-40.0",
                 "Eastfield v Westbury",
                 "Match Odds",
             )
@@ -663,11 +679,11 @@ def test_a_float_damaged_market_id_is_spelled_as_betfair_spells_it() -> None:
             (
                 "1.200000330",
                 "1",
-                "2026-01-18T12:37:43.000Z",
+                "2026-01-18T12:30:00.000Z",
                 "1",
-                "-44.00",
+                "-40.00",
                 "0.00",
-                "2026-09-13T10:13:10Z",
+                "2026-09-13T10:00:00Z",
             )
         ]
     )

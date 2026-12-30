@@ -3,8 +3,7 @@ Per-market settlement status: partially settled versus fully settled.
 
 Betfair settles the losing runners of an outright market as they are
 eliminated, so a tournament-winner market delivers "settled" bets for days
-or weeks while its outcome is still open (a tournament-winner market can
-settle bets at several times while most of its runners are still active).
+or weeks while its outcome is still open.
 ``listClearedOrders`` -- the downloader's source -- carries no
 market status, so those rows are indistinguishable from a finished market.
 

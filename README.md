@@ -711,7 +711,7 @@ Full annotated `credentials.json` schema. Fields marked **required** are mandato
 | `username` | string | — | ✅ | Betfair Exchange account username |
 | `password` | string | — | ✅ | Betfair Exchange account password |
 | `app_key` | string | — | ✅ | Registered Betfair app key |
-| `certs_dir` | string | `""` | Only for `auth-test` / scheduled mode *(new in 0.5.0)* | Absolute path to a directory containing `client-2048.crt` and `client-2048.key` |
+| `certs_dir` | string | `""` | Only for `auth-test` / scheduled mode *(new in 0.5.0)* | Path (`~` is expanded) to a directory containing `client-2048.crt` and `client-2048.key` |
 
 ### `user` (required)
 

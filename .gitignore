@@ -17,6 +17,8 @@ data/
 
 # Python
 .venv/
+env/
+.ipynb_checkpoints/
 venv/
 __pycache__/
 *.py[cod]

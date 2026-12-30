@@ -36,11 +36,10 @@ IRISH_COUNTRY_CODE = "IE"
 
 # The 26 racecourses racing under Irish rules, as the website names them.
 # Down Royal and Downpatrick are in Northern Ireland and race under Irish
-# rules. Thirteen of these names had appeared on the live racecard or in
-# the website history by 6 Dec 2026, every one with the spelling here; the
-# other thirteen are unconfirmed spellings, which the audit below checks
-# the first time the racecard shows them. No name here was shared with a
-# course in another country, or with a greyhound track, in that data.
+# rules. Not every spelling here has been seen on the racecard yet; the
+# audit below checks each name the first time the racecard shows it. No
+# name here is known to be shared with a course in another country, or
+# with a greyhound track.
 IRISH_COURSES = frozenset(
     {
         "Ballinrobe",

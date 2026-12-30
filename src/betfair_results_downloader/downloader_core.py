@@ -879,7 +879,7 @@ def write_csv_outputs(
     archive_months: int = 12,
 ) -> CsvWriteResult:
     """
-    Notebook Cells 7–8, ported:
+    Write the CSV outputs:
     - canonical: cleared_orders_cleaned.csv (idempotent update)
     - archival: rows older than ``archive_months`` move to yearly .csv.gz archives
     - snapshot: cleared_orders_cleaned_YYYY-MM-DD.csv[.gz] (copy of canonical)
@@ -1165,7 +1165,7 @@ def prepare_azure_dataset(
             f"Azure prep failed: {int(bad_profit.sum())} missing or "
             f"unparseable profit value(s), e.g. {example!r}.",
         )
-    # Group on losslessly normalized market keys: about one historical row in twelve
+    # Group on losslessly normalized market keys: some historical rows
     # carry float-damaged spellings (1.2515001 for 1.251500100), and both
     # spellings are the same Decimal MarketID in Azure. Grouping raw
     # strings would split one market into two rows_to_write.
