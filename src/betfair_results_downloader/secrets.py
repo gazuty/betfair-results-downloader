@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .config import ScheduleConfig
 
 
 def repo_root() -> Path:
@@ -37,8 +40,10 @@ def _normalize_path(p: str) -> Path:
 
 def get_credentials_path() -> Path:
     """
-    Resolve the credentials path from the pointer file if it exists and is valid.
-    Otherwise, return the repo default secrets/credentials.json.
+    The credentials path: the one the pointer file names, or the repo
+    default ``secrets/credentials.json`` when there is no pointer file or it
+    holds an empty path. Raises :class:`CredentialsPointerError` when the
+    pointer file exists but cannot be used.
     """
     default = secrets_dir() / "credentials.json"
     ptr = credentials_pointer_path()
@@ -62,10 +67,24 @@ def get_credentials_path() -> Path:
             f"{ptr} must contain an object like "
             f'{{"path": "/path/to/credentials.json"}}.'
         )
-    raw = str(data.get("path") or "").strip()
-    if not raw:
+    raw = data.get("path")
+    if not isinstance(raw, str):
+        # A mistyped key ({"pth": ...}) is the likeliest slip when editing
+        # by hand, and must not select the default file without a word.
+        raise CredentialsPointerError(
+            f'{ptr} has no "path" text; it should contain '
+            f'{{"path": "/path/to/credentials.json"}}.'
+        )
+    if not raw.strip():
+        # An explicit empty path is how "use the default" is written.
         return default
-    return _normalize_path(raw)
+    try:
+        return _normalize_path(raw.strip())
+    except (RuntimeError, OSError, ValueError) as exc:
+        # e.g. "~nosuchuser/credentials.json" cannot be expanded.
+        raise CredentialsPointerError(
+            f"{ptr} names a path that cannot be used ({type(exc).__name__}: {exc})."
+        ) from exc
 
 
 def credentials_path() -> Path:
@@ -110,17 +129,16 @@ def _validate_schedule_section(
     """
     Validate the ``schedule`` block. Returns ``(errors, warnings)``.
 
-    Types, times, the timezone and numeric limits are checked always: every
-    download reads them whether or not ``schedule.enabled`` is set. The
+    Types, the timezone and the numeric limits are checked always: every
+    download reads them whether or not ``schedule.enabled`` is set.
+
+    ``primary_time`` and ``retry_times`` are read only when a launchd job is
+    installed, so with ``schedule.enabled`` false a bad one is a warning (a
+    download does not need it) and ``schedule install`` refuses it. The
     certificate files are checked only when ``schedule.enabled`` is true,
     because only unattended runs need them.
     """
-    from .config import (
-        ConfigError,
-        parse_hh_mm,
-        parse_schedule_config,
-        parse_user_settings,
-    )
+    from .config import ConfigError, parse_schedule_config, parse_user_settings
 
     try:
         schedule_cfg = parse_schedule_config(creds)
@@ -144,14 +162,14 @@ def _validate_schedule_section(
         )
 
     # --- times of day ---
-    for label, value in [
-        ("schedule.primary_time", schedule_cfg.primary_time),
-        *(("schedule.retry_times entry", t) for t in schedule_cfg.retry_times),
-    ]:
-        try:
-            parse_hh_mm(value)
-        except ValueError:
-            errors.append(f"{label} must be a time as HH:MM, got: {value!r}")
+    time_problems = schedule_time_problems(schedule_cfg)
+    if schedule_cfg.enabled:
+        errors.extend(time_problems)
+    else:
+        warnings.extend(
+            f"{problem} (needed only by `schedule install`)"
+            for problem in time_problems
+        )
 
     # --- numeric bounds ---
     # Zero or less is refused as well as too much: a look-back of no days
@@ -190,6 +208,22 @@ def _validate_schedule_section(
             )
 
     return errors, warnings
+
+
+def schedule_time_problems(schedule_cfg: ScheduleConfig) -> list[str]:
+    """Each of the schedule's times that is not a 24-hour ``HH:MM``."""
+    from .config import parse_hh_mm
+
+    problems = []
+    for label, value in [
+        ("schedule.primary_time", schedule_cfg.primary_time),
+        *(("schedule.retry_times entry", t) for t in schedule_cfg.retry_times),
+    ]:
+        try:
+            parse_hh_mm(value)
+        except ValueError:
+            problems.append(f"{label} must be a time as HH:MM, got: {value!r}")
+    return problems
 
 
 def _certificate_errors(creds: dict[str, Any]) -> list[str]:
@@ -231,14 +265,15 @@ def _validate_user_section(
     errors: list[str] = []
     warnings: list[str] = []
 
-    if user.snapshot_retention_days < 1:
+    # Zero is a setting, not a mistake: it switches pruning or archival off.
+    if user.snapshot_retention_days < 0:
         errors.append(
-            f"user.snapshot_retention_days must be 1 or more, "
+            f"user.snapshot_retention_days must be zero (keep all) or more, "
             f"got: {user.snapshot_retention_days}"
         )
-    if user.canonical_archive_months < 1:
+    if user.canonical_archive_months < 0:
         errors.append(
-            f"user.canonical_archive_months must be 1 or more, "
+            f"user.canonical_archive_months must be zero (off) or more, "
             f"got: {user.canonical_archive_months}"
         )
 
@@ -256,7 +291,13 @@ def _validate_user_section(
         # Reported by the schedule section's own validation.
         return errors, warnings
 
-    has_db_user_id = bool(str(get_nested(creds, "user.db_user_id") or "").strip())
+    db_user_id = get_nested(creds, "user.db_user_id")
+    if db_user_id is not None and not isinstance(db_user_id, str):
+        errors.append(
+            f"user.db_user_id must be text in quotes, got {type(db_user_id).__name__}"
+        )
+        db_user_id = None
+    has_db_user_id = bool((db_user_id or "").strip())
     publish_gates_open = (
         user.enable_azure_sql
         and not user.dry_run

@@ -177,6 +177,11 @@ def _load_creds_and_schedule(validate: bool = False):
         print(f"FAIL: could not parse credentials.json: {type(e).__name__}: {e}")
         sys.exit(2)
 
+    # Before anything reads a setting: every reader assumes an object.
+    if not isinstance(creds, dict):
+        print("FAIL: credentials.json must contain a JSON object.")
+        sys.exit(2)
+
     if validate:
         from .secrets import validate_credentials
 
@@ -189,9 +194,6 @@ def _load_creds_and_schedule(validate: bool = False):
                 print(f"  - {err}")
             sys.exit(2)
 
-    if not isinstance(creds, dict):
-        print("FAIL: credentials.json must contain a JSON object.")
-        sys.exit(2)
     try:
         schedule_cfg = parse_schedule_config(creds)
     except ConfigError as exc:
@@ -1082,9 +1084,9 @@ def _load_creds_for_report(
             _post_to_slack(f":warning: Betfair {context} failed\n{detail}")
         raise
     except Exception as exc:
-        # parse_schedule_config raises ValueError rather than exiting, e.g. on
-        # a non-numeric schedule.max_backfill_days. Report it the same way and
-        # exit cleanly instead of surfacing a traceback from a scheduled job.
+        # A backstop: _load_creds_and_schedule turns the configuration
+        # problems it knows into exit 2 itself. Anything else it raises is
+        # reported the same way, never as a traceback from a scheduled job.
         printed = buf.getvalue().strip()
         if printed:
             print(printed)
@@ -1223,6 +1225,24 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
         return 1
 
     action = args.action
+
+    if action in ("install", "install-retry"):
+        # The times go into the launchd job, so they are checked here even
+        # when schedule.enabled is false and validation only warned.
+        from .secrets import schedule_time_problems
+
+        problems = schedule_time_problems(schedule_cfg)
+        # --time and --retries were checked by the parser and replace the
+        # file's values for `install`.
+        if action == "install" and args.time:
+            problems = [p for p in problems if "primary_time" not in p]
+        if action == "install" and args.retries:
+            problems = [p for p in problems if "retry_times" not in p]
+        if problems:
+            print("FAIL: invalid configuration:")
+            for problem in problems:
+                print(f"  - {problem}")
+            return 2
 
     if action == "install":
         repo_root = Path(__file__).resolve().parents[2]

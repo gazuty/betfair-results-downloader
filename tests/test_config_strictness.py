@@ -146,18 +146,95 @@ def test_a_string_schedule_flag_is_reported_not_raised(tmp_path: Path) -> None:
         ("schedule", "chunk_days", 0),  # a window that never advances
         ("schedule", "chunk_days", 91),
         ("schedule", "min_overlap_hours", -1),
-        ("schedule", "primary_time", "99:99"),
-        ("schedule", "primary_time", "7:00"),
-        ("schedule", "retry_times", ["09:00", "25:00"]),
-        ("user", "snapshot_retention_days", 0),
-        ("user", "canonical_archive_months", 0),
+        ("user", "snapshot_retention_days", -1),
+        ("user", "canonical_archive_months", -1),
     ],
 )
+@pytest.mark.parametrize("enabled", [False, True])
 def test_impossible_values_are_errors_whether_or_not_schedule_is_enabled(
-    tmp_path: Path, section: str, key: str, value: Any
+    tmp_path: Path, section: str, key: str, value: Any, enabled: bool
 ) -> None:
-    result = validate_credentials(_valid(tmp_path, **{section: {key: value}}))
+    creds = _valid(tmp_path, schedule={"enabled": enabled})
+    creds[section] = {**creds.get(section, {}), key: value}
+    result = validate_credentials(creds)
     assert any(f"{section}.{key}" in e for e in result.errors), result.errors
+
+
+def test_zero_still_switches_pruning_and_archival_off(tmp_path: Path) -> None:
+    # Documented settings: 0 keeps every snapshot, 0 never archives. A
+    # "must be 1 or more" rule would stop a working setup and steer its
+    # owner into deleting snapshots.
+    creds = _valid(
+        tmp_path, user={"snapshot_retention_days": 0, "canonical_archive_months": 0}
+    )
+    assert validate_credentials(creds).ok
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("primary_time", "99:99"),
+        ("primary_time", "7:00"),
+        ("retry_times", ["09:00", "25:00"]),
+    ],
+)
+def test_a_bad_job_time_warns_a_download_and_fails_an_enabled_schedule(
+    tmp_path: Path, key: str, value: Any
+) -> None:
+    # Only `schedule install` reads the times. A download must not stop over
+    # a value it never uses; an enabled schedule must not start with one.
+    off = validate_credentials(_valid(tmp_path, schedule={key: value}))
+    assert off.ok, off.errors
+    assert any(f"schedule.{key}" in w for w in off.warnings)
+
+    on = validate_credentials(_valid(tmp_path, schedule={key: value, "enabled": True}))
+    assert any(f"schedule.{key}" in e for e in on.errors)
+
+
+@pytest.mark.parametrize("action", ["install", "install-retry"])
+def test_schedule_install_refuses_a_bad_time_in_the_file(
+    secrets_home: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    from unittest.mock import MagicMock
+
+    installer = MagicMock()
+    monkeypatch.setattr(
+        "betfair_results_downloader.scheduler.installers.get_installer",
+        lambda: installer,
+    )
+    _write_creds(secrets_home, _valid(tmp_path, schedule={"primary_time": "25:00"}))
+
+    assert main(["schedule", action]) == 2
+    assert "schedule.primary_time must be a time as HH:MM" in capsys.readouterr().out
+    installer.install.assert_not_called()
+    installer.install_retry.assert_not_called()
+
+
+def test_schedule_install_time_flag_replaces_a_bad_time_in_the_file(
+    secrets_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import MagicMock
+
+    installer = MagicMock()
+    installer.install.return_value = {"ok": True, "message": "installed"}
+    monkeypatch.setattr(
+        "betfair_results_downloader.scheduler.installers.get_installer",
+        lambda: installer,
+    )
+    _write_creds(secrets_home, _valid(tmp_path, schedule={"primary_time": "25:00"}))
+
+    assert main(["schedule", "install", "--time", "07:00"]) == 0
+    assert installer.install.call_args.kwargs["schedule_cfg"].primary_time == "07:00"
+
+
+def test_a_numeric_db_user_id_is_refused_before_the_download(tmp_path: Path) -> None:
+    creds = _valid(tmp_path, user={"db_user_id": 12345})
+    result = validate_credentials(creds)
+    assert any("user.db_user_id must be text" in e for e in result.errors)
 
 
 def test_defaults_and_unknown_keys_pass(tmp_path: Path) -> None:
@@ -213,6 +290,13 @@ def test_no_pointer_means_the_repo_default(secrets_home: Path) -> None:
     assert secrets.get_credentials_path() == secrets_home / "credentials.json"
 
 
+def test_an_explicitly_empty_pointer_path_means_the_default(secrets_home: Path) -> None:
+    (secrets_home / "credentials.location.json").write_text(
+        '{"path": ""}', encoding="utf-8"
+    )
+    assert secrets.get_credentials_path() == secrets_home / "credentials.json"
+
+
 def test_a_pointer_is_followed(secrets_home: Path, tmp_path: Path) -> None:
     target = tmp_path / "elsewhere" / "credentials.json"
     (secrets_home / "credentials.location.json").write_text(
@@ -221,7 +305,19 @@ def test_a_pointer_is_followed(secrets_home: Path, tmp_path: Path) -> None:
     assert secrets.get_credentials_path() == target.resolve()
 
 
-@pytest.mark.parametrize("text", ["{not json", '["a list"]', '"a string"'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{not json",
+        '["a list"]',
+        '"a string"',
+        "{}",
+        '{"pth": "/somewhere/credentials.json"}',  # a mistyped key
+        '{"path": null}',
+        '{"path": 7}',
+        '{"path": "~no-such-user-here/credentials.json"}',
+    ],
+)
 def test_a_broken_pointer_is_an_error_not_a_silent_fallback(
     secrets_home: Path, text: str
 ) -> None:
@@ -277,12 +373,20 @@ def test_a_bad_schedule_value_exits_2_without_validation(
     assert "FAIL: invalid configuration: schedule" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["schedule", "status"],  # loads settings without validation
+        ["backfill", "--from", "2026-01-01", "--to", "2026-01-02"],  # with it
+        ["racecard"],
+    ],
+)
 def test_credentials_that_are_not_an_object_exit_2(
-    secrets_home: Path, capsys: pytest.CaptureFixture[str]
+    secrets_home: Path, capsys: pytest.CaptureFixture[str], argv: list[str]
 ) -> None:
     _write_creds(secrets_home, ["not", "an", "object"])
     with pytest.raises(SystemExit) as exit_info:
-        main(["schedule", "status"])
+        main(argv)
     assert exit_info.value.code == 2
     assert "must contain a JSON object" in capsys.readouterr().out
 
@@ -417,3 +521,48 @@ def test_a_token_with_whitespace_inside_is_refused_without_being_repeated(
         slack_notify.load_slack_config({"slack": {"bot_token": token, "channel": "C"}})
     assert "space or line break" in str(raised.value)
     assert "xoxb" not in str(raised.value)
+
+
+# --- the unattended job announces these ------------------------------------
+
+
+@pytest.fixture
+def slack_posts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Replace only the HTTP post, so the CLI's own announcing code runs."""
+    from betfair_results_downloader import slack_notify
+
+    sent: list[str] = []
+    monkeypatch.setattr(
+        slack_notify, "post_message", lambda text, creds=None: sent.append(text)
+    )
+    return sent
+
+
+def test_run_announces_a_broken_pointer(
+    secrets_home: Path, slack_posts: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    (secrets_home / "credentials.location.json").write_text("{", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["run"])
+
+    assert exit_info.value.code == 2
+    assert len(slack_posts) == 1
+    assert "credentials.location.json" in slack_posts[0]
+
+
+def test_run_announces_a_gate_that_is_not_a_boolean(
+    secrets_home: Path,
+    tmp_path: Path,
+    slack_posts: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    creds = _valid(tmp_path, user={"enable_azure_sql": True, "dry_run": "false"})
+    _write_creds(secrets_home, creds)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["run"])
+
+    assert exit_info.value.code == 2
+    assert len(slack_posts) == 1
+    assert "user.dry_run must be true or false" in slack_posts[0]

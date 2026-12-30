@@ -45,7 +45,11 @@ END
 
 
 def main() -> int:
-    creds_path = get_credentials_path()
+    try:
+        creds_path = get_credentials_path()
+    except ValueError as exc:  # a broken credentials.location.json
+        print(f"ERROR: {exc}")
+        return 1
     print(f"Credentials: {creds_path}")
     if not creds_path.exists():
         print(f"ERROR: credentials file not found at {creds_path}")

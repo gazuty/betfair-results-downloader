@@ -139,6 +139,8 @@ def parse_user_settings(creds: dict[str, Any]) -> UserSettings:
 def azure_sql_enabled(creds: dict[str, Any]) -> bool:
     """
     True when ``user.enable_azure_sql`` is on: the one switch without which
-    nothing in this tool opens a database connection, for reading or writing.
+    no command opens a database connection, for reading or writing. (The
+    two one-off table scripts under ``scripts/`` are run by hand and connect
+    on their own.)
     """
     return parse_user_settings(creds).enable_azure_sql

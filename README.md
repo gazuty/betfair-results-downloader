@@ -222,14 +222,14 @@ Expected output on success:
 Betfair auth-test (cert-based non-interactive login)
 ------------------------------------------------------------
 Credentials source : /path/to/credentials.json
-  username         : jo****ne
-  app_key          : Ab************YZ
+  username         : jo… (8 characters)
+  app_key          : Ab… (16 characters)
   certs_dir        : /path/to/secrets/certs
   client-2048.crt  : OK
   client-2048.key  : OK
 
 Attempting login()...
-OK: session_token obtained (length=44, masked=Ab****...****Cd)
+OK: session_token obtained (length=44)
 OK: logout() clean
 ```
 
@@ -387,9 +387,9 @@ python -m betfair_results_downloader backfill --from YYYY-MM-DD --to YYYY-MM-DD
 ```
 
 Both `--from` and `--to` are required and inclusive (the final day is covered
-through to midnight). Azure publish gates apply.
+through to midnight). The dates are UTC days. Azure publish gates apply.
 
-Exit codes: `0` = success · `1` = failure · `2` = bad arguments or configuration.
+Exit codes: `0` = success · `1` = failure, or a partial result such as CSV written but Azure publish failed · `2` = bad arguments or configuration.
 
 ### `backfill-commission`
 
@@ -744,7 +744,7 @@ Full annotated `credentials.json` schema. Fields marked **required** are mandato
 
 ### `schedule` (optional — for scheduled automatic downloads)
 
-The times, limits and flags in this block are read by every `run` and `backfill`, and are checked whether or not `schedule.enabled` is set. `schedule.enabled` adds one check: that the certificate files unattended logins need are in `betfair.certs_dir`.
+The timezone, limits and flags in this block are read by every `run` and `backfill`, and are checked whether or not `schedule.enabled` is set. `primary_time` and `retry_times` are used only by `betfair-results schedule install`, which refuses a bad one; with `schedule.enabled` false a download only warns about them. `schedule.enabled` adds the check that the certificate files unattended logins need are in `betfair.certs_dir`.
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
@@ -754,8 +754,8 @@ The times, limits and flags in this block are read by every `run` and `backfill`
 | `retry_times` | string[] | `["09:00", "19:00", "23:00"]` | Additional daily windows if primary run was missed or failed |
 | `publish_to_azure` | bool | `true` | Whether the scheduler should attempt Azure SQL publishing |
 | `allow_azure_publish` | bool | `false` | Explicit second gate for scheduler Azure writes (see [Safety Gates](#azure-publish-safety-gates-scheduled-mode)) |
-| `max_backfill_days` | int | `90` | Maximum days to back-fill in a single run; must be ≤ 365 |
-| `chunk_days` | int | `30` | Betfair API window size in days; must be ≤ 90 |
+| `max_backfill_days` | int | `90` | Maximum days to back-fill in a single run; 1 to 365 |
+| `chunk_days` | int | `30` | Betfair API window size in days; 1 to 90 |
 | `min_overlap_hours` | int | `2` | Hours to rewind before the last confirmed settled timestamp for safety overlap |
 | `log_dir` | string | `""` | Directory for `run_history.jsonl`, `last_success_local_*.marker`, and `last_success_utc_*.marker` files (defaults to `outputs/` when empty) |
 
