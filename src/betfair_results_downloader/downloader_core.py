@@ -261,10 +261,12 @@ def _normalize_cleared_orders_df(df_co: pd.DataFrame) -> pd.DataFrame:
     for c in _REQUIRED_CLEARED_ORDER_COLS:
         if c not in df_co.columns:
             df_co[c] = pd.NA
+    # .copy(): on pandas 2 a column selection may be a view of the frame it
+    # came from, and adding "Win" to it below warns.
     df_co = df_co[
         _REQUIRED_CLEARED_ORDER_COLS
         + [c for c in df_co.columns if c not in _REQUIRED_CLEARED_ORDER_COLS]
-    ]
+    ].copy()
 
     def determine_win(row: pd.Series) -> int:
         if (row["side"] == "BACK" and row["betOutcome"] == "LOST") or (
