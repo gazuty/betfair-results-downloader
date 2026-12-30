@@ -1,26 +1,27 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
-from pathlib import Path
-from typing import Any, Callable, List, Optional, Tuple, Union
-
+import contextlib
 import gzip
 import json
 import logging
 import re
 import shutil
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
-import pandas as pd
-
 import betfairlightweight
+import pandas as pd
 from betfairlightweight import filters
 from betfairlightweight.exceptions import APIError  # noqa: F401 (kept for callers/tests)
 
-from .betfair_net import chunked as _chunked, retry_betfair_call
+from .betfair_net import chunked as _chunked
+from .betfair_net import retry_betfair_call
 from .config import EVENTTYPE_GREYHOUNDS, EVENTTYPE_HORSES
 from .csv_utils import (
     betid_keys,
@@ -33,7 +34,7 @@ from .scheduler.date_windows import chunk_date_range
 logger = logging.getLogger(__name__)
 
 
-DateLike = Union[date, datetime]
+DateLike = date | datetime
 
 
 # -----------------------------
@@ -60,9 +61,9 @@ class DownloadResult:
     attempted: bool
     rows_downloaded: int
     message: str
-    df_co: Optional[pd.DataFrame] = None
-    from_utc: Optional[datetime] = None
-    to_utc: Optional[datetime] = None
+    df_co: pd.DataFrame | None = None
+    from_utc: datetime | None = None
+    to_utc: datetime | None = None
 
 
 @dataclass
@@ -75,8 +76,8 @@ class EnrichResult:
     # Additional, backward-compatible enrichment stats (optional)
     unique_market_ids: int = 0
     use_cache: bool = True
-    cache_path: Optional[str] = None
-    cache_snapshot_path: Optional[str] = None
+    cache_path: str | None = None
+    cache_snapshot_path: str | None = None
     cache_rows: int = 0
     cache_hits: int = 0
     cache_misses: int = 0
@@ -91,7 +92,7 @@ class CsvWriteResult:
     message: str
     # The full post-write canonical frame, held so Azure aggregation can
     # cover split settlements without re-reading the 270MB file from disk.
-    df_canonical: Optional[pd.DataFrame] = None
+    df_canonical: pd.DataFrame | None = None
 
 
 @dataclass
@@ -100,8 +101,8 @@ class AzurePrepResult:
     rows_after_filter: int
     markets_aggregated: int
     message: str
-    df_market_results: Optional[pd.DataFrame] = None
-    rows_to_write: Optional[List[Tuple[Decimal, Decimal, str]]] = None
+    df_market_results: pd.DataFrame | None = None
+    rows_to_write: list[tuple[Decimal, Decimal, str]] | None = None
 
 
 # -----------------------------
@@ -260,10 +261,12 @@ def _normalize_cleared_orders_df(df_co: pd.DataFrame) -> pd.DataFrame:
     for c in _REQUIRED_CLEARED_ORDER_COLS:
         if c not in df_co.columns:
             df_co[c] = pd.NA
+    # .copy(): on pandas 2 a column selection may be a view of the frame it
+    # came from, and adding "Win" to it below warns.
     df_co = df_co[
         _REQUIRED_CLEARED_ORDER_COLS
         + [c for c in df_co.columns if c not in _REQUIRED_CLEARED_ORDER_COLS]
-    ]
+    ].copy()
 
     def determine_win(row: pd.Series) -> int:
         if (row["side"] == "BACK" and row["betOutcome"] == "LOST") or (
@@ -291,9 +294,9 @@ def fetch_cleared_orders_df_range(
     from_date: DateLike,
     to_date: DateLike,
     chunk_days: int = 30,
-    api_client: Optional[betfairlightweight.APIClient] = None,
+    api_client: betfairlightweight.APIClient | None = None,
     page_size: int = 200,
-    status_cb: Optional[Callable[[str], None]] = None,
+    status_cb: Callable[[str], None] | None = None,
 ) -> DownloadResult:
     """
     Download settled (cleared) orders for an explicit date range, chunked into
@@ -372,13 +375,11 @@ def fetch_cleared_orders_df_range(
         total_chunks = len(chunks)
         for idx, (c_from, c_to) in enumerate(chunks, start=1):
             if status_cb and total_chunks > 1:
-                try:
+                with contextlib.suppress(Exception):
                     status_cb(
                         f"Download chunk {idx}/{total_chunks}: "
                         f"{c_from.strftime('%Y-%m-%d %H:%M')} -> {c_to.strftime('%Y-%m-%d %H:%M')} (exclusive)"
                     )
-                except Exception:
-                    pass
 
             settled_range = betfairlightweight.filters.time_range(
                 from_=c_from.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -418,10 +419,8 @@ def fetch_cleared_orders_df_range(
                 )
     finally:
         if owns_client:
-            try:
+            with contextlib.suppress(Exception):
                 trading.logout()
-            except Exception:
-                pass
 
     df_co = _normalize_cleared_orders_df(pd.DataFrame(all_rows))
 
@@ -443,6 +442,19 @@ def fetch_cleared_orders_df_range(
 # -----------------------------
 # Enrichment: market catalogue
 # -----------------------------
+
+
+def _catalogue_row(cat: Any) -> dict[str, Any]:
+    """One cache row from a ``listMarketCatalogue`` result (event may be absent)."""
+    event = getattr(cat, "event", None)
+    return {
+        "marketId": str(cat.market_id),
+        "mkt_marketName": getattr(cat, "market_name", None),
+        "mkt_marketStartTime": getattr(cat, "market_start_time", None),
+        "evt_eventId": str(event.id) if event else None,
+        "evt_eventName": event.name if event else None,
+        "evt_countryCode": event.country_code if event else None,
+    }
 
 
 def _call_list_market_catalogue(
@@ -485,7 +497,7 @@ def coalesce_catalogue_columns(
         cat_col = f"{col}_cat"
         if cat_col in df_out.columns:
             df_out[col] = df_out[col].fillna(df_out[cat_col])
-            df_out.drop(columns=[cat_col], inplace=True)
+            df_out = df_out.drop(columns=[cat_col])
     return df_out
 
 
@@ -498,8 +510,8 @@ def enrich_with_market_catalogue(
     use_cache: bool = True,
     batch_size: int = 50,
     sleep_seconds: float = 0.20,
-    status_cb: Optional[Callable[[str], None]] = None,
-    api_client: Optional[betfairlightweight.APIClient] = None,
+    status_cb: Callable[[str], None] | None = None,
+    api_client: betfairlightweight.APIClient | None = None,
 ) -> tuple[pd.DataFrame, EnrichResult]:
     """
     Enrich cleared orders with market catalogue metadata:
@@ -514,10 +526,8 @@ def enrich_with_market_catalogue(
 
     def say(msg: str) -> None:
         if status_cb:
-            try:
+            with contextlib.suppress(Exception):
                 status_cb(msg)
-            except Exception:
-                pass
 
     if (not enable) or df_co is None or df_co.empty:
         return df_co, EnrichResult(
@@ -588,7 +598,7 @@ def enrich_with_market_catalogue(
 
     fetched_rows: list[dict[str, Any]] = []
     returned_total = 0
-    fetch_error: Optional[str] = None
+    fetch_error: str | None = None
 
     total_batches = (
         (len(missing_market_ids) + batch_size - 1) // batch_size
@@ -606,23 +616,7 @@ def enrich_with_market_catalogue(
             cats = _call_list_market_catalogue(trading=trading, market_ids=batch)
             returned_total += len(cats)
 
-            for cat in cats:
-                fetched_rows.append(
-                    {
-                        "marketId": str(cat.market_id),
-                        "mkt_marketName": getattr(cat, "market_name", None),
-                        "mkt_marketStartTime": getattr(cat, "market_start_time", None),
-                        "evt_eventId": str(cat.event.id)
-                        if getattr(cat, "event", None)
-                        else None,
-                        "evt_eventName": cat.event.name
-                        if getattr(cat, "event", None)
-                        else None,
-                        "evt_countryCode": cat.event.country_code
-                        if getattr(cat, "event", None)
-                        else None,
-                    }
-                )
+            fetched_rows.extend(_catalogue_row(cat) for cat in cats)
     except Exception as exc:
         # Salvage what was fetched: cache it, merge it, and report the failure
         # instead of losing the whole run to a transient catalogue error.
@@ -737,7 +731,7 @@ def _write_snapshot_from_canonical(canonical_path: Path, snapshot_path: Path) ->
 def prune_snapshot_files(
     results_csv_dir: Path,
     keep: int = 14,
-    status_cb: Optional[Callable[[str], None]] = None,
+    status_cb: Callable[[str], None] | None = None,
 ) -> list[Path]:
     """
     Delete dated snapshot files beyond the ``keep`` most recent.
@@ -779,7 +773,7 @@ def archive_old_canonical_rows(
     df_canonical: pd.DataFrame,
     results_csv_dir: Path,
     archive_months: int = 12,
-    status_cb: Optional[Callable[[str], None]] = None,
+    status_cb: Callable[[str], None] | None = None,
 ) -> pd.DataFrame:
     """
     Move rows settled more than ``archive_months`` ago into yearly compressed
@@ -879,7 +873,7 @@ def write_csv_outputs(
     *,
     df_co: pd.DataFrame,
     results_csv_dir: Path,
-    status_cb: Optional[Callable[[str], None]] = None,
+    status_cb: Callable[[str], None] | None = None,
     snapshot_retention: int = 14,
     compress_snapshots: bool = True,
     archive_months: int = 12,
@@ -1057,10 +1051,10 @@ def _archived_rows_for_markets(
 
 
 def select_azure_rows_from_canonical(
-    df_canonical: Optional[pd.DataFrame],
+    df_canonical: pd.DataFrame | None,
     df_window: pd.DataFrame,
     *,
-    results_csv_dir: Optional[Path] = None,
+    results_csv_dir: Path | None = None,
     archive_months: int = 12,
 ) -> pd.DataFrame:
     """
@@ -1124,7 +1118,7 @@ DEFAULT_AZURE_EVENT_TYPE_IDS: frozenset[int] = frozenset(
 def prepare_azure_dataset(
     *,
     df_co: pd.DataFrame,
-    allowed_event_type_ids: Optional[frozenset[int]] = None,
+    allowed_event_type_ids: frozenset[int] | None = None,
 ) -> AzurePrepResult:
     """
     Prepare the Azure upload dataset:

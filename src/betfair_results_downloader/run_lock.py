@@ -28,10 +28,10 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +136,8 @@ def pipeline_lock(
 
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        handle = open(path, "a+", encoding="utf-8")
+        # Held open for the whole command; `with handle` below closes it.
+        handle = open(path, "a+", encoding="utf-8")  # noqa: SIM115
     except OSError as exc:
         # A results directory that cannot hold a lock file (read-only, wrong
         # owner) will fail the command's own writes with a clearer error;

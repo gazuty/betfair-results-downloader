@@ -245,7 +245,7 @@ def test_schedule_status_reports_the_racecard_job(
     _use_creds(monkeypatch, tmp_path)
     monkeypatch.setattr(
         "betfair_results_downloader.scheduler.installers.get_installer",
-        lambda: _FakeInstaller(),
+        _FakeInstaller,
     )
     assert main(["schedule", "status"]) == 0
     assert "racecard job  : installed=True loaded=True" in capsys.readouterr().out
@@ -257,7 +257,7 @@ def test_schedule_status_reports_the_openssl_setting_of_the_azure_jobs(
     _use_creds(monkeypatch, tmp_path)
     monkeypatch.setattr(
         "betfair_results_downloader.scheduler.installers.get_installer",
-        lambda: _FakeInstaller(),
+        _FakeInstaller,
     )
     assert main(["schedule", "status"]) == 0
     out = capsys.readouterr().out

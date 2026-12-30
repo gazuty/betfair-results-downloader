@@ -18,24 +18,23 @@ from betfair_results_downloader.scheduler.installers.launchd import (
     build_plist,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 
 def _cfg(**overrides) -> ScheduleConfig:
-    defaults = dict(
-        enabled=True,
-        timezone="Australia/Sydney",
-        primary_time="06:00",
-        retry_times=("09:00", "19:00", "23:00"),
-        publish_to_azure=True,
-        allow_azure_publish=False,
-        max_backfill_days=90,
-        chunk_days=30,
-        log_dir="",
-    )
+    defaults = {
+        "enabled": True,
+        "timezone": "Australia/Sydney",
+        "primary_time": "06:00",
+        "retry_times": ("09:00", "19:00", "23:00"),
+        "publish_to_azure": True,
+        "allow_azure_publish": False,
+        "max_backfill_days": 90,
+        "chunk_days": 30,
+        "log_dir": "",
+    }
     defaults.update(overrides)
     return ScheduleConfig(**defaults)
 
@@ -52,10 +51,10 @@ class TestParseHhMm:
         assert _parse_hh_mm("00:00") == (0, 0)
 
     def test_invalid_raises(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             _parse_hh_mm("not-a-time")  # no colon → ValueError from split logic
 
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             _parse_hh_mm("06:00:00")  # extra segment → ValueError on too many parts
 
 

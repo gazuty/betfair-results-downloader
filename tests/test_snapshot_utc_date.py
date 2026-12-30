@@ -46,7 +46,7 @@ def test_snapshot_uses_utc_date(tmp_path: Path, monkeypatch):
 
         # Delegate other attributes to real datetime
         def __getattribute__(self, name):
-            if name in ("now",):
+            if name == "now":
                 return object.__getattribute__(self, name)
             return getattr(real_datetime, name)
 

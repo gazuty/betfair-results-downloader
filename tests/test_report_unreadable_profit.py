@@ -42,7 +42,7 @@ def _rows(profits: list[object]) -> pd.DataFrame:
 
 
 @pytest.mark.parametrize(
-    "raw,value,unreadable",
+    ("raw", "value", "unreadable"),
     [
         ("12.5", 12.5, False),
         ("-2.0", -2.0, False),

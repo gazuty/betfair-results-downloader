@@ -8,8 +8,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from betfair_results_downloader.scheduler.state import (
-    append_run_history,
     _marker_filename,
+    append_run_history,
     read_schedule_state,
     upsert_schedule_state,
     write_today_success_marker,

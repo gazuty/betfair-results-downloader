@@ -23,7 +23,7 @@ The list is every racecourse in Ireland, not the ones an account bets on.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -123,7 +123,7 @@ class CourseListDisagreements:
             self.irish_not_tagged or self.irish_other_sport or self.tagged_not_irish
         )
 
-    def warning(self) -> Optional[str]:
+    def warning(self) -> str | None:
         """One line for the run's alert; ``None`` when the two agree."""
         if not self:
             return None
@@ -153,7 +153,7 @@ class CourseListDisagreements:
         return f"⚠️ Results feed: {' '.join(sentences)}"
 
 
-def _event_type(value: Any) -> Optional[int]:
+def _event_type(value: Any) -> int | None:
     try:
         return int(float(value))
     except (TypeError, ValueError):
@@ -161,7 +161,7 @@ def _event_type(value: Any) -> Optional[int]:
 
 
 def course_list_disagreements(
-    racecard: Optional[pd.DataFrame],
+    racecard: pd.DataFrame | None,
 ) -> CourseListDisagreements:
     """
     Compare every racecard row that has a country code with the list.
@@ -176,10 +176,13 @@ def course_list_disagreements(
     not_tagged: set[str] = set()
     other_sport: set[str] = set()
     not_irish: set[str] = set()
-    for event_type_id, event_name, code in zip(
-        racecard["eventTypeId"], racecard["eventName"], racecard["countryCode"]
+    for event_type_id, event_name, raw_code in zip(
+        racecard["eventTypeId"],
+        racecard["eventName"],
+        racecard["countryCode"],
+        strict=True,
     ):
-        code = str(code or "").strip().upper()
+        code = str(raw_code or "").strip().upper()
         track = event_track(event_name)
         if not code or not track or "(" in track:
             continue

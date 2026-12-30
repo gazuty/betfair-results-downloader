@@ -24,7 +24,6 @@ from typing import Any
 
 from ...config import ScheduleConfig
 
-
 LABEL = "com.betfair.results.scheduler"
 AGENTS_DIR = Path.home() / "Library" / "LaunchAgents"
 PLIST_PATH = AGENTS_DIR / f"{LABEL}.plist"
@@ -194,7 +193,7 @@ def _build_calendar_intervals(schedule_cfg: ScheduleConfig) -> list[dict[str, in
 
     Each entry triggers once per day at the specified hour:minute.
     """
-    all_times = [schedule_cfg.primary_time] + list(schedule_cfg.retry_times)
+    all_times = [schedule_cfg.primary_time, *list(schedule_cfg.retry_times)]
     intervals = []
     seen: set[str] = set()
     for t in all_times:
@@ -390,13 +389,14 @@ def _replace_loaded_job(label: str, plist_path: Path) -> str | None:
         ["launchctl", "bootout", f"gui/{uid}/{label}"],
         capture_output=True,
         text=True,
+        check=False,
     )
     was_loaded = bootout.returncode == 0
     command = ["launchctl", "bootstrap", f"gui/{uid}", str(plist_path)]
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0 and was_loaded:
         time.sleep(BOOTSTRAP_RETRY_SECONDS)
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode == 0:
         return None
     message = (
@@ -519,6 +519,7 @@ class LaunchdInstaller:
             ["launchctl", "bootout", f"gui/{uid}/{LABEL}"],
             capture_output=True,
             text=True,
+            check=False,
         )
 
         PLIST_PATH.unlink(missing_ok=True)
@@ -594,6 +595,7 @@ class LaunchdInstaller:
             ["launchctl", "bootout", f"gui/{_get_gui_uid()}/{RACECARD_LABEL}"],
             capture_output=True,
             text=True,
+            check=False,
         )
         RACECARD_PLIST_PATH.unlink(missing_ok=True)
         return {
@@ -664,6 +666,7 @@ class LaunchdInstaller:
             ["launchctl", "bootout", f"gui/{_get_gui_uid()}/{RETRY_LABEL}"],
             capture_output=True,
             text=True,
+            check=False,
         )
         RETRY_PLIST_PATH.unlink(missing_ok=True)
         return {"ok": True, "message": f"Uninstalled {RETRY_LABEL}. Plist removed."}
@@ -674,7 +677,7 @@ class LaunchdInstaller:
         loaded = False
         if installed:
             result = subprocess.run(
-                ["launchctl", "list"], capture_output=True, text=True
+                ["launchctl", "list"], capture_output=True, text=True, check=False
             )
             loaded = any(
                 line.split()[-1:] == [RETRY_LABEL]
@@ -699,7 +702,7 @@ class LaunchdInstaller:
         loaded = False
         if installed:
             result = subprocess.run(
-                ["launchctl", "list"], capture_output=True, text=True
+                ["launchctl", "list"], capture_output=True, text=True, check=False
             )
             loaded = any(
                 line.split()[-1:] == [RACECARD_LABEL]
@@ -732,6 +735,7 @@ class LaunchdInstaller:
             ["launchctl", "list"],
             capture_output=True,
             text=True,
+            check=False,
         )
         lines = result.stdout.splitlines()
         for line in lines:

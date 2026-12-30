@@ -21,12 +21,12 @@ All public functions are designed to be called from ``runner.py`` and
 from __future__ import annotations
 
 import json
-import os
 import logging
+import os
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from ..azure_common import build_conn_str as _build_conn_str
 from ..azure_common import explain_connect_error
@@ -39,17 +39,17 @@ class ScheduleStateRow:
     """One row from ``dbo.ScheduleState`` for the current user."""
 
     user_id: str
-    last_covered_date_utc: Optional[date]
-    last_covered_date_local: Optional[date]
-    last_covered_timezone: Optional[str]
-    last_confirmed_settled_at_utc: Optional[datetime]
-    last_successful_download_started_utc: Optional[datetime]
-    last_successful_download_finished_utc: Optional[datetime]
-    last_run_started_utc: Optional[datetime]
-    last_run_finished_utc: Optional[datetime]
-    last_run_status: Optional[str]
-    last_run_message: Optional[str]
-    updated_utc: Optional[datetime]
+    last_covered_date_utc: date | None
+    last_covered_date_local: date | None
+    last_covered_timezone: str | None
+    last_confirmed_settled_at_utc: datetime | None
+    last_successful_download_started_utc: datetime | None
+    last_successful_download_finished_utc: datetime | None
+    last_run_started_utc: datetime | None
+    last_run_finished_utc: datetime | None
+    last_run_status: str | None
+    last_run_message: str | None
+    updated_utc: datetime | None
 
 
 def _get_db_user_id(creds: dict[str, Any]) -> str:
@@ -57,14 +57,14 @@ def _get_db_user_id(creds: dict[str, Any]) -> str:
     return str(user.get("db_user_id") or user.get("user_id") or "").strip()
 
 
-def _open_azure_connection(creds: dict[str, Any]):  # type: ignore[return]
+def _open_azure_connection(creds: dict[str, Any]) -> Any | None:
     azsql = creds.get("azure_sql") or {}
     if not azsql.get("server"):
         logger.debug("azure_sql.server not configured, skipping Azure state.")
         return None
 
     try:
-        import pyodbc  # noqa: PLC0415
+        import pyodbc
     except ImportError:
         logger.warning("pyodbc not installed, Azure ScheduleState unavailable.")
         return None
@@ -80,7 +80,7 @@ def _open_azure_connection(creds: dict[str, Any]):  # type: ignore[return]
         return None
 
 
-def _coerce_optional_datetime(value: Any) -> Optional[datetime]:
+def _coerce_optional_datetime(value: Any) -> datetime | None:
     if value is None:
         return None
     if isinstance(value, datetime):
@@ -90,7 +90,7 @@ def _coerce_optional_datetime(value: Any) -> Optional[datetime]:
     return None
 
 
-def read_schedule_state(creds: dict[str, Any]) -> Optional[ScheduleStateRow]:
+def read_schedule_state(creds: dict[str, Any]) -> ScheduleStateRow | None:
     user_id = _get_db_user_id(creds)
     if not user_id:
         logger.warning(
@@ -145,11 +145,11 @@ def upsert_schedule_state(
     last_covered_timezone: str,
     status: str,
     message: str,
-    run_started_utc: Optional[datetime] = None,
-    run_finished_utc: Optional[datetime] = None,
-    last_confirmed_settled_at_utc: Optional[datetime] = None,
-    last_successful_download_started_utc: Optional[datetime] = None,
-    last_successful_download_finished_utc: Optional[datetime] = None,
+    run_started_utc: datetime | None = None,
+    run_finished_utc: datetime | None = None,
+    last_confirmed_settled_at_utc: datetime | None = None,
+    last_successful_download_started_utc: datetime | None = None,
+    last_successful_download_finished_utc: datetime | None = None,
 ) -> bool:
     user_id = _get_db_user_id(creds)
     if not user_id:

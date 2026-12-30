@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -28,7 +28,7 @@ from .breakout import (
     build_breakout,
 )
 from .io import discover_csv_files, load_csv
-from .schema import HORSES_LABEL, GREYHOUNDS_LABEL, normalize_cleared_orders_schema
+from .schema import GREYHOUNDS_LABEL, HORSES_LABEL, normalize_cleared_orders_schema
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +172,7 @@ def _format_heading(dt: datetime) -> str:
 
 def _format_age(hours: float) -> str:
     if hours < 48:
-        return f"{int(round(hours))}h"
+        return f"{round(hours)}h"
     return f"{int(hours // 24)} days"
 
 
@@ -527,7 +527,7 @@ def market_commission_frame(
             store["settledDateUtc"], utc=True, errors="coerce", format="ISO8601"
         )
         for key, amount, won, ts, settled in zip(
-            store["_key"], amounts, gross, read_at, settled_at
+            store["_key"], amounts, gross, read_at, settled_at, strict=True
         ):
             # A zero against a win Betfair must charge on is the pre-close
             # placeholder of a market the status step never saw pending
@@ -555,14 +555,16 @@ def market_commission_frame(
         )
         closed_for = {
             key: ts
-            for key, ts, pending in zip(status["_key"], closed_at, was_pending)
+            for key, ts, pending in zip(
+                status["_key"], closed_at, was_pending, strict=True
+            )
             if pending and pd.notna(ts)
         }
 
     placements: list[pd.Timestamp] = []
     amounts_out: list[float] = []
     unknown_out: list[bool] = []
-    for key, rows_latest in zip(markets["_key"], markets["rows_latest"]):
+    for key, rows_latest in zip(markets["_key"], markets["rows_latest"], strict=True):
         amount = commission.get(key)
         placement = rows_latest
         unknown = amount is None
@@ -582,7 +584,7 @@ def market_commission_frame(
             else:
                 placement = settled
         placements.append(placement)
-        amounts_out.append(0.0 if unknown else float(amount))
+        amounts_out.append(0.0 if unknown or amount is None else amount)
         unknown_out.append(unknown)
 
     markets["last_settled_local"] = placements
@@ -651,7 +653,9 @@ def apply_settlement_status(
 
     keys = normalized["marketId"].map(decimal_key)
     lookup = status.set_index("_key")
-    pending_mask = keys.map(lookup["_pending"]).fillna(False).astype(bool)
+    # A market with no status row is not pending. isin() says so directly;
+    # mapping and then filling the gaps with False is refused by pandas 4.
+    pending_mask = keys.isin(lookup.index[lookup["_pending"].astype(bool)])
     close_local = keys.map(lookup["_close_local"])
 
     final = normalized.loc[~pending_mask].copy()
@@ -938,7 +942,7 @@ def supplement_with_archived_legs(
     if interest.empty:
         return df_raw
 
-    from ..downloader_core import (  # noqa: PLC0415
+    from ..downloader_core import (
         _archived_rows_for_markets,
         _rows_not_already_held,
     )
@@ -980,7 +984,7 @@ def supplement_with_archived_year(
         return df_raw
     since = pd.Timestamp(year_start.astimezone(SYDNEY_TZ)).tz_convert("UTC")
     extras: list[pd.DataFrame] = []
-    from ..downloader_core import _rows_not_already_held  # noqa: PLC0415
+    from ..downloader_core import _rows_not_already_held
 
     for path in paths:
         try:

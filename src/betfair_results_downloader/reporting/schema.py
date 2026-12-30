@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from typing import Any
 from zoneinfo import ZoneInfo
-import pandas as pd
 
+import pandas as pd
 
 SYDNEY_TZ = ZoneInfo("Australia/Sydney")
 HORSES_LABEL = "Horses"
@@ -41,7 +42,7 @@ EVENT_TYPE_MAP = {
 }
 
 
-def sport_label(event_type_id: object) -> str:
+def sport_label(event_type_id: Any) -> str:
     """
     Map a single eventTypeId to its human-readable sport label.
     Unknown numeric ids fall back to "Other (<id>)"; anything that

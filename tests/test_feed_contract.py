@@ -298,7 +298,7 @@ def test_the_fixture_has_the_columns_and_meta_the_dashboard_reads() -> None:
         ]
     )
     meta = json.loads((FIXTURES / META_FILENAME).read_text())
-    assert META_KEYS_THE_DASHBOARD_READS <= set(meta)
+    assert set(meta) >= META_KEYS_THE_DASHBOARD_READS
     assert meta["lastDownloadUtc"] == "2026-11-14T11:58:00Z"
     assert (meta["heldPendingMarkets"], meta["heldCommissionUnknownMarkets"]) == (1, 1)
 

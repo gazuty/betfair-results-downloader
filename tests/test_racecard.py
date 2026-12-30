@@ -240,5 +240,7 @@ def test_importing_the_feed_does_not_need_fcntl() -> None:
         "import betfair_results_downloader.racecard as rc\n"
         "assert rc.fcntl is None\n"
     )
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    done = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
     assert done.returncode == 0, done.stderr

@@ -7,7 +7,6 @@ import betfairlightweight
 
 from ..betfair_net import retry_betfair_call
 
-
 CERT_FILENAME = "client-2048.crt"
 KEY_FILENAME = "client-2048.key"
 

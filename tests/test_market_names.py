@@ -19,7 +19,7 @@ from betfair_results_downloader.reporting.schema import SYDNEY_TZ
 
 
 @pytest.mark.parametrize(
-    "event_type_id,label",
+    ("event_type_id", "label"),
     [
         ("1", "Football"),
         ("7", "Horse Racing"),
@@ -35,7 +35,7 @@ def test_sport_labels_match_the_website(event_type_id: str, label: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "day,text",
+    ("day", "text"),
     [
         (date(2026, 11, 1), "1st Nov"),
         (date(2026, 11, 2), "2nd Nov"),

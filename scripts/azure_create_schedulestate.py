@@ -18,7 +18,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from betfair_results_downloader.azure_common import build_conn_str
 from betfair_results_downloader.secrets import get_credentials_path, load_credentials
 
-
 DDL = """\
 IF OBJECT_ID(N'dbo.ScheduleState', N'U') IS NULL
 BEGIN

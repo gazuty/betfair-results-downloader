@@ -23,8 +23,9 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -118,7 +119,7 @@ def event_track(event_name: Any) -> str:
     return _RE_EVENT_DATE.sub("", str(event_name)).strip()
 
 
-def track_tag(track: str) -> Optional[str]:
+def track_tag(track: str) -> str | None:
     """'Ascot (AUS)' -> 'AUS'; None for a plain track or anything else."""
     match = _RE_COUNTRY_TRACK.match(track) if track else None
     return match.group("tag") if match else None
@@ -146,7 +147,7 @@ def bare_venue(track: str) -> str:
     return _RE_BRACKETS.sub("", track).strip()
 
 
-def _event_type(value: Any) -> Optional[int]:
+def _event_type(value: Any) -> int | None:
     try:
         if value is None or pd.isna(value):
             return None
@@ -155,7 +156,7 @@ def _event_type(value: Any) -> Optional[int]:
         return None
 
 
-def observations_from_racecard(racecard: Optional[pd.DataFrame]) -> set[Observation]:
+def observations_from_racecard(racecard: pd.DataFrame | None) -> set[Observation]:
     """
     Every ``(eventTypeId, venue, track)`` a racecard frame vouches for.
 
@@ -172,7 +173,11 @@ def observations_from_racecard(racecard: Optional[pd.DataFrame]) -> set[Observat
         else [""] * len(racecard)
     )
     for et, event_name, venue, code in zip(
-        racecard["eventTypeId"], racecard["eventName"], racecard["venue"], codes
+        racecard["eventTypeId"],
+        racecard["eventName"],
+        racecard["venue"],
+        codes,
+        strict=True,
     ):
         numeric = _event_type(et)
         track = event_track(event_name)
@@ -234,7 +239,7 @@ def merge_venue_tracks(
     held = {
         (_event_type(et), venue, track)
         for et, venue, track in zip(
-            existing["eventTypeId"], existing["venue"], existing["track"]
+            existing["eventTypeId"], existing["venue"], existing["track"], strict=True
         )
     }
     fresh = sorted(set(observations) - held)
@@ -257,14 +262,16 @@ def merge_venue_tracks(
     return merged.reindex(columns=VENUE_TRACK_COLUMNS), len(fresh)
 
 
-def venue_evidence(store: Optional[pd.DataFrame]) -> dict[tuple[int, str], set[str]]:
+def venue_evidence(store: pd.DataFrame | None) -> dict[tuple[int, str], set[str]]:
     """``(eventTypeId, venue) -> every track the store has seen for it``."""
     evidence: dict[tuple[int, str], set[str]] = {}
     if store is None or store.empty:
         return evidence
-    for et, venue, track in zip(store["eventTypeId"], store["venue"], store["track"]):
+    for et, raw_venue, raw_track in zip(
+        store["eventTypeId"], store["venue"], store["track"], strict=True
+    ):
         numeric = _event_type(et)
-        venue, track = str(venue).strip(), str(track).strip()
+        venue, track = str(raw_venue).strip(), str(raw_track).strip()
         if numeric is None or not venue or not is_country_track(track):
             continue
         evidence.setdefault((numeric, venue), set()).add(track)

@@ -12,14 +12,13 @@ from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 import pytest
+from conftest import make_cleared_orders
 
 from betfair_results_downloader.csv_utils import (
     clean_and_remove_duplicates,
     update_csv_with_new_data,
 )
 from betfair_results_downloader.downloader_core import archive_old_canonical_rows
-
-from conftest import make_cleared_orders
 
 
 def _old(days: int = 500) -> str:

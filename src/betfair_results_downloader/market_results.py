@@ -42,13 +42,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from io import BytesIO
 import logging
 import os
 from dataclasses import dataclass, field
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -72,20 +72,20 @@ from .market_status import (
     DEFAULT_ABSENT_RECHECK_HOURS,
     RACING_EVENT_TYPE_IDS,
     SOURCE_ABSENT,
-    is_pending_status,
     _fmt_utc,
     _now_utc,
+    is_pending_status,
     load_market_status,
     resolve_status_path,
 )
 from .racecard import load_racecard, resolve_racecard_path
-from .venue_tracks import load_venue_tracks, resolve_venue_tracks_path
 from .reporting.daily_dm_report import (
     apply_settlement_status,
     market_commission_frame,
     supplement_with_archived_legs,
 )
 from .reporting.schema import SYDNEY_TZ, normalize_cleared_orders_schema
+from .venue_tracks import load_venue_tracks, resolve_venue_tracks_path
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +177,7 @@ def _market_keys(final: pd.DataFrame) -> list[str]:
     ]
 
 
-def _store_by_key(market_commission: Optional[pd.DataFrame]) -> pd.DataFrame:
+def _store_by_key(market_commission: pd.DataFrame | None) -> pd.DataFrame:
     """
     The commission store indexed by numeric key: its marketId spelling,
     Betfair's whole-market gross and its bet count.
@@ -210,7 +210,7 @@ def _store_by_key(market_commission: Optional[pd.DataFrame]) -> pd.DataFrame:
 
 def _hold_unchecked(
     final: pd.DataFrame,
-    market_status: Optional[pd.DataFrame],
+    market_status: pd.DataFrame | None,
     now_utc: datetime,
 ) -> tuple[pd.DataFrame, int]:
     """Drop markets that must have a status row and don't; return the count."""
@@ -260,7 +260,7 @@ def _hold_unchecked(
     return final.loc[~held], int(keys[held].nunique())
 
 
-def _ever_pending_keys(market_status: Optional[pd.DataFrame]) -> set[str]:
+def _ever_pending_keys(market_status: pd.DataFrame | None) -> set[str]:
     if market_status is None or market_status.empty:
         return set()
     first = market_status["firstPendingUtc"].fillna("").astype(str)
@@ -269,7 +269,7 @@ def _ever_pending_keys(market_status: Optional[pd.DataFrame]) -> set[str]:
 
 
 def _provisional_absent_keys(
-    market_status: Optional[pd.DataFrame], now_utc: datetime
+    market_status: pd.DataFrame | None, now_utc: datetime
 ) -> set[str]:
     """Markets recorded CLOSED by absence within the re-check window."""
     if market_status is None or market_status.empty:
@@ -291,7 +291,7 @@ def _provisional_absent_keys(
 
 def _carry_forward(
     feed: pd.DataFrame,
-    previous_feed: Optional[pd.DataFrame],
+    previous_feed: pd.DataFrame | None,
     canonical_keys: set[str],
 ) -> tuple[pd.DataFrame, int]:
     """Append the previous feed's rows for markets no longer in the canonical."""
@@ -312,7 +312,7 @@ def _carry_forward(
 
 def _read_consistent_pair(
     feed_path: Path, meta_path: Path
-) -> Optional[tuple[bytes, dict]]:
+) -> tuple[bytes, dict] | None:
     """The pair's bytes and meta when both exist, parse and agree; else None."""
     if not feed_path.exists() or not meta_path.exists():
         return None
@@ -326,7 +326,7 @@ def _read_consistent_pair(
     return payload, meta
 
 
-def load_previous_feed(results_dir: Path) -> Optional[pd.DataFrame]:
+def load_previous_feed(results_dir: Path) -> pd.DataFrame | None:
     """
     The feed last written, for carrying aged-out markets forward.
 
@@ -363,7 +363,7 @@ def load_previous_feed(results_dir: Path) -> Optional[pd.DataFrame]:
     return pd.read_csv(BytesIO(payload), dtype=str, keep_default_na=False)
 
 
-def _settled_times(per_market: pd.DataFrame, market_status: Optional[pd.DataFrame]):
+def _settled_times(per_market: pd.DataFrame, market_status: pd.DataFrame | None):
     """
     When each market settled, for the feed's ``settledUtc``/``settledLocal``.
 
@@ -396,7 +396,7 @@ def _settled_times(per_market: pd.DataFrame, market_status: Optional[pd.DataFram
         return settled
     brackets = _close_brackets(market_status)
     for idx, key, last_leg in zip(
-        per_market.index, per_market["_key"], per_market["lastLegUtc"]
+        per_market.index, per_market["_key"], per_market["lastLegUtc"], strict=True
     ):
         bracket = brackets.get(key)
         if bracket is None or pd.isna(last_leg):
@@ -446,7 +446,7 @@ def _close_brackets(
     )
     out: dict[str, tuple[pd.Timestamp, pd.Timestamp]] = {}
     for key, is_closed, first, last, close in zip(
-        keys, closed, first_pending, last_pending, observed
+        keys, closed, first_pending, last_pending, observed, strict=True
     ):
         if not key or not is_closed or pd.isna(first) or pd.isna(close):
             continue
@@ -552,11 +552,11 @@ def _first_present(series: pd.Series) -> Any:
 
 def _finish_ready_markets(
     ready: pd.DataFrame,
-    market_commission: Optional[pd.DataFrame],
+    market_commission: pd.DataFrame | None,
     *,
-    racecard: Optional[pd.DataFrame],
-    catalogue: Optional[pd.DataFrame],
-    venue_store: Optional[pd.DataFrame] = None,
+    racecard: pd.DataFrame | None,
+    catalogue: pd.DataFrame | None,
+    venue_store: pd.DataFrame | None = None,
     now_utc: datetime,
 ) -> tuple[pd.DataFrame, int, RateCheck]:
     """
@@ -604,13 +604,13 @@ def _finish_ready_markets(
 def build_market_results(
     df_raw: pd.DataFrame,
     *,
-    market_status: Optional[pd.DataFrame],
-    market_commission: Optional[pd.DataFrame],
-    racecard: Optional[pd.DataFrame],
-    catalogue: Optional[pd.DataFrame],
-    previous_feed: Optional[pd.DataFrame] = None,
-    now: Optional[datetime] = None,
-    venue_store: Optional[pd.DataFrame] = None,
+    market_status: pd.DataFrame | None,
+    market_commission: pd.DataFrame | None,
+    racecard: pd.DataFrame | None,
+    catalogue: pd.DataFrame | None,
+    previous_feed: pd.DataFrame | None = None,
+    now: datetime | None = None,
+    venue_store: pd.DataFrame | None = None,
 ) -> FeedResult:
     """
     Build the feed and its meta from frames already in memory.
@@ -682,7 +682,7 @@ def build_market_results(
     unreachable = pd.to_datetime(held_with_id["last_settled_local"], utc=True) < reach
     unreachable_markets = int(unreachable.sum())
     held_with_id = held_with_id.loc[~unreachable]
-    oldest_unknown_hours: Optional[float] = None
+    oldest_unknown_hours: float | None = None
     if not held_with_id.empty:
         oldest = pd.to_datetime(held_with_id["last_settled_local"]).min()
         oldest_unknown_hours = round(
@@ -705,7 +705,7 @@ def build_market_results(
         "dataThroughUtc": _fmt_utc(data_through.to_pydatetime())
         if data_through is not None and pd.notna(data_through)
         else None,
-        "markets": int(len(feed)),
+        "markets": len(feed),
         "settledFromLocal": feed["settledLocal"].min() if len(feed) else None,
         "settledToLocal": feed["settledLocal"].max() if len(feed) else None,
         "heldPendingMarkets": pending_markets,
@@ -713,7 +713,7 @@ def build_market_results(
         "heldStatusUncheckedMarkets": unchecked_markets,
         # Markets aged out of the canonical, kept from the previous feed.
         "carriedForwardMarkets": carried,
-        "heldCommissionUnknownMarkets": int(len(held_with_id)),
+        "heldCommissionUnknownMarkets": len(held_with_id),
         "oldestCommissionUnknownHours": oldest_unknown_hours,
         "heldNoMarketIdRows": int(blank_id.sum()),
         "heldCommissionUnreachableMarkets": unreachable_markets,
@@ -746,8 +746,9 @@ def build_market_results(
             f"recent markets given a country by start time were charged commission at "
             f"the other country's rate; the start-time rule may no longer hold."
         )
-    if irish_audit:
-        warnings.append(irish_audit.warning())
+    irish_warning = irish_audit.warning()
+    if irish_warning:
+        warnings.append(irish_warning)
     logger.info(
         "Results feed: %d horse racing market(s) in the last %d days given a "
         "country by start time; commission rate disagreed on %d of %d checked; "
@@ -779,7 +780,7 @@ def _load_canonical(results_dir: Path) -> pd.DataFrame:
     )
 
 
-def _load_catalogue_cache(cache_dir: Path) -> Optional[pd.DataFrame]:
+def _load_catalogue_cache(cache_dir: Path) -> pd.DataFrame | None:
     """The enrichment step's catalogue cache; ``None`` when absent or damaged."""
     path = Path(cache_dir) / "market_catalogue_event_cache.csv"
     if not path.exists():
@@ -820,7 +821,7 @@ def archive_signature(results_dir: Path) -> list[list[Any]]:
     ]
 
 
-def _previous_archive_signature(results_dir: Path) -> Optional[list[list[Any]]]:
+def _previous_archive_signature(results_dir: Path) -> list[list[Any]] | None:
     """The archive signature the last feed was built with; None if unknown."""
     for name in (META_FILENAME, PREV_META_FILENAME):
         path = Path(results_dir) / name
@@ -853,7 +854,7 @@ def _load_archives(results_dir: Path) -> pd.DataFrame:
 
 
 def build_market_results_from_disk(
-    results_dir: Path, *, now: Optional[datetime] = None
+    results_dir: Path, *, now: datetime | None = None
 ) -> FeedResult:
     """
     Build the feed from the files a run leaves in ``results_dir``.
@@ -899,7 +900,7 @@ def build_market_results_from_disk(
     # Unchanged archives are not read again.
     signature = archive_signature(results_dir)
     if signature and signature != _previous_archive_signature(results_dir):
-        from .downloader_core import _rows_not_already_held  # noqa: PLC0415
+        from .downloader_core import _rows_not_already_held
 
         archived = _load_archives(results_dir)
         if not archived.empty:
@@ -945,7 +946,7 @@ def _replace_atomically(path: Path, payload: bytes) -> None:
             tmp_path.unlink()
 
 
-def _previous_last_download(results_dir: Path) -> Optional[str]:
+def _previous_last_download(results_dir: Path) -> str | None:
     """
     When the feed on disk says a run last downloaded from Betfair; ``None``
     when it does not say.
@@ -969,7 +970,7 @@ def write_market_results(
     results_dir: Path,
     result: FeedResult,
     *,
-    downloaded_at: Optional[datetime] = None,
+    downloaded_at: datetime | None = None,
 ) -> Path:
     """
     Write the CSV, then the meta that names its hash.

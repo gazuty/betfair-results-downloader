@@ -1,9 +1,9 @@
+import itertools
 from datetime import date, timedelta
 
 import pytest
 
 from betfair_results_downloader.scheduler.date_windows import chunk_date_range
-
 
 BASE = date(2026, 1, 1)
 
@@ -80,7 +80,7 @@ def test_chunk_days_one_produces_one_tuple_per_day() -> None:
 def test_chunks_are_contiguous_and_non_overlapping() -> None:
     chunks = chunk_date_range(BASE, _offset(100), chunk_days=17)
     # every next chunk starts exactly one day after the previous chunk ends
-    for prev, nxt in zip(chunks, chunks[1:]):
+    for prev, nxt in itertools.pairwise(chunks):
         assert nxt[0] == prev[1] + timedelta(days=1)
     # union covers the full range
     assert chunks[0][0] == BASE

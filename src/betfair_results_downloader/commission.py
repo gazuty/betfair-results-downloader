@@ -35,10 +35,12 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Iterable, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -174,7 +176,7 @@ class CommissionResult:
     fetched: int
     requeried: int
     message: str
-    path: Optional[Path] = None
+    path: Path | None = None
 
 
 # -----------------------------
@@ -226,7 +228,7 @@ def save_market_commission(df: pd.DataFrame, path: Path) -> None:
 # -----------------------------
 
 
-def _parse_grouped_row(row: Any) -> Optional[MarketCommission]:
+def _parse_grouped_row(row: Any) -> MarketCommission | None:
     """
     Turn one grouped-by-market response row into a record.
 
@@ -279,7 +281,7 @@ def fetch_grouped_markets(
     from_dt: datetime,
     to_dt: datetime,
     *,
-    market_ids: Optional[list[str]] = None,
+    market_ids: list[str] | None = None,
     page_size: int = DEFAULT_PAGE_SIZE,
     max_retries: int = 5,
 ) -> list[MarketCommission]:
@@ -293,18 +295,18 @@ def fetch_grouped_markets(
     from_record = 0
     max_pages = 10_000
     for _page in range(max_pages):
-        kwargs: dict[str, Any] = dict(
-            bet_status="SETTLED",
-            settled_date_range=settled_range,
-            group_by="MARKET",
-            from_record=from_record,
-            record_count=page_size,
-            lightweight=True,
-        )
+        kwargs: dict[str, Any] = {
+            "bet_status": "SETTLED",
+            "settled_date_range": settled_range,
+            "group_by": "MARKET",
+            "from_record": from_record,
+            "record_count": page_size,
+            "lightweight": True,
+        }
         if market_ids:
             kwargs["market_ids"] = list(market_ids)
         data = retry_betfair_call(
-            lambda kwargs=kwargs: client.betting.list_cleared_orders(**kwargs),
+            partial(client.betting.list_cleared_orders, **kwargs),
             max_attempts=max_retries,
         )
         if not isinstance(data, dict):
@@ -336,12 +338,12 @@ def fetch_commission_for_window(
     to_dt: datetime,
     *,
     chunk_days: int = 30,
-    status_cb: Optional[Callable[[str], None]] = None,
+    status_cb: Callable[[str], None] | None = None,
     sleep_seconds: float = 0.2,
     sleep: Callable[[float], Any] = time.sleep,
 ) -> list[MarketCommission]:
     """Grouped rows for a window, in the same date chunks as the bet download."""
-    from .downloader_core import _build_datetime_chunks  # noqa: PLC0415
+    from .downloader_core import _build_datetime_chunks
 
     chunks = _build_datetime_chunks(from_dt, to_dt, chunk_days)
     rows: list[MarketCommission] = []
@@ -361,7 +363,7 @@ def fetch_commission_for_markets(
     client: Any,
     market_ids: Iterable[str],
     *,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
     lookback_days: int = DEFAULT_REQUERY_LOOKBACK_DAYS,
     batch_size: int = DEFAULT_REQUERY_BATCH,
     sleep_seconds: float = 0.2,
@@ -387,7 +389,7 @@ def fetch_commission_for_markets(
 
 
 def select_requery_markets(
-    df_status: Optional[pd.DataFrame],
+    df_status: pd.DataFrame | None,
     df_commission: pd.DataFrame,
 ) -> list[str]:
     """
@@ -411,12 +413,13 @@ def select_requery_markets(
     fetched_by_key: dict[str, pd.Timestamp] = {}
     if df_commission is not None and not df_commission.empty:
         fetched = _parse_utc(df_commission["fetchedUtc"])
-        for key, ts in zip(df_commission["marketId"].map(decimal_key), fetched):
-            fetched_by_key[key] = ts
+        fetched_by_key = dict(
+            zip(df_commission["marketId"].map(decimal_key), fetched, strict=True)
+        )
 
     closed_at = _parse_utc(ever_pending["closedObservedUtc"])
     result: list[str] = []
-    for (_, rec), closed in zip(ever_pending.iterrows(), closed_at):
+    for (_, rec), closed in zip(ever_pending.iterrows(), closed_at, strict=True):
         mid = _cell(rec.get("marketId")).strip()
         if not mid:
             continue
@@ -424,18 +427,21 @@ def select_requery_markets(
             result.append(mid)
             continue
         fetched_at = fetched_by_key.get(decimal_key(mid))
-        if fetched_at is None or pd.isna(fetched_at):
-            result.append(mid)
-        elif pd.isna(closed) or fetched_at < closed:
+        if (
+            fetched_at is None
+            or pd.isna(fetched_at)
+            or pd.isna(closed)
+            or fetched_at < closed
+        ):
             result.append(mid)
     return result
 
 
 def select_recent_unknown_markets(
-    df_canonical: Optional[pd.DataFrame],
+    df_canonical: pd.DataFrame | None,
     df_commission: pd.DataFrame,
     *,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
     recent_days: int = DEFAULT_RECENT_DAYS,
     max_markets: int = DEFAULT_MAX_RECENT_UNKNOWN,
 ) -> list[str]:
@@ -472,7 +478,7 @@ def select_recent_unknown_markets(
         covered = _parse_utc(df_commission["settledDateUtc"])
         read_at = _parse_utc(df_commission["fetchedUtc"])
         for mid, amount, won, upto, read in zip(
-            df_commission["marketId"], amounts, gross, covered, read_at
+            df_commission["marketId"], amounts, gross, covered, read_at, strict=True
         ):
             if pd.isna(amount):
                 continue
@@ -520,7 +526,7 @@ def merge_commission(
     df_commission: pd.DataFrame,
     observed: Iterable[MarketCommission],
     *,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
 ) -> pd.DataFrame:
     """
     Upsert fresh grouped rows into the store; the latest read wins because a
@@ -539,7 +545,7 @@ def merge_commission(
 
     for obs in observed:
         key = decimal_key(obs.market_id)
-        row = rows.get(key) or {c: "" for c in COMMISSION_COLUMNS}
+        row = rows.get(key) or dict.fromkeys(COMMISSION_COLUMNS, "")
         if len(obs.market_id) > len(row["marketId"]):
             row["marketId"] = obs.market_id
         row["eventTypeId"] = obs.event_type_id
@@ -564,13 +570,13 @@ def update_market_commission(
     *,
     client: Any,
     cache_dir: Path,
-    from_dt: Optional[datetime],
-    to_dt: Optional[datetime],
-    df_status: Optional[pd.DataFrame] = None,
-    df_canonical: Optional[pd.DataFrame] = None,
-    now: Optional[datetime] = None,
+    from_dt: datetime | None,
+    to_dt: datetime | None,
+    df_status: pd.DataFrame | None = None,
+    df_canonical: pd.DataFrame | None = None,
+    now: datetime | None = None,
     chunk_days: int = 30,
-    status_cb: Optional[Callable[[str], None]] = None,
+    status_cb: Callable[[str], None] | None = None,
     sleep_seconds: float = 0.2,
     recent_days: int = DEFAULT_RECENT_DAYS,
     max_recent_unknown: int = DEFAULT_MAX_RECENT_UNKNOWN,

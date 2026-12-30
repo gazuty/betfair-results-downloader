@@ -19,7 +19,9 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
+from functools import partial
 
 
 def _mask(s: str | None) -> str:
@@ -36,9 +38,10 @@ def _cmd_auth_test(_args: argparse.Namespace) -> int:
     non-interactive Betfair login. Prints a concise, secret-free report and
     returns 0 on success, non-zero on any failure.
     """
-    from .secrets import credentials_path, load_credentials
-    from .scheduler.auth import build_api_client, CERT_FILENAME, KEY_FILENAME
     from pathlib import Path
+
+    from .scheduler.auth import CERT_FILENAME, KEY_FILENAME, build_api_client
+    from .secrets import credentials_path, load_credentials
 
     print("Betfair auth-test (cert-based non-interactive login)")
     print("-" * 60)
@@ -85,10 +88,8 @@ def _cmd_auth_test(_args: argparse.Namespace) -> int:
     token = getattr(client, "session_token", None)
     if not token:
         print("FAIL: login() returned but session_token is empty.")
-        try:
+        with contextlib.suppress(Exception):
             client.logout()
-        except Exception:
-            pass
         return 1
 
     print(f"OK: session_token obtained (length={len(token)}, masked={_mask(token)})")
@@ -109,8 +110,8 @@ def _load_creds_and_schedule(validate: bool = False):
     errors — download commands should fail fast on bad configuration rather
     than mid-run with a rawer error. Warnings are printed but not fatal.
     """
-    from .secrets import credentials_path, load_credentials
     from .config import parse_schedule_config
+    from .secrets import credentials_path, load_credentials
 
     creds_path = credentials_path()
     if not creds_path.exists():
@@ -298,10 +299,10 @@ def _run_and_announce(
     attempt_id = uuid.uuid4().hex
     claimed = False
 
-    def claim() -> bool:
+    def claim(history_dir: str) -> bool:
         # Called by run_scheduled once it holds the pipeline lock.
         nonlocal claimed
-        decision = claim_attempt(log_dir, attempt_id)
+        decision = claim_attempt(history_dir, attempt_id)
         if not decision.run:
             print(decision.reason)
         claimed = decision.run
@@ -316,7 +317,10 @@ def _run_and_announce(
     try:
         if retry and log_dir:
             result = run_scheduled(
-                creds, schedule_cfg, claim=claim, attempt_id=attempt_id
+                creds,
+                schedule_cfg,
+                claim=partial(claim, log_dir),
+                attempt_id=attempt_id,
             )
         else:
             result = run_scheduled(creds, schedule_cfg, attempt_id=attempt_id)
@@ -332,7 +336,7 @@ def _run_and_announce(
         print(msg)
         # run_scheduled did not get as far as recording the attempt; without
         # a record the hourly retry would not know this one failed.
-        recorded = bool(log_dir) and append_run_history(
+        recorded = log_dir is not None and append_run_history(
             log_dir,
             {
                 "kind": KIND_RETRY if retry else KIND_SCHEDULED,
@@ -575,7 +579,8 @@ def _cmd_backfill_commission(args: argparse.Namespace) -> int:
     from .run_lock import PipelineBusy, pipeline_lock
     from .scheduler.auth import build_api_client
 
-    if from_date < date.today() - timedelta(days=DEFAULT_REQUERY_LOOKBACK_DAYS):
+    today_local = datetime.now().astimezone().date()
+    if from_date < today_local - timedelta(days=DEFAULT_REQUERY_LOOKBACK_DAYS):
         # Betfair serves grouped rows for about a year; an older range comes
         # back empty and would otherwise look like a bet-free period.
         print(
@@ -617,10 +622,8 @@ def _cmd_backfill_commission(args: argparse.Namespace) -> int:
                 print(f"FAIL: commission backfill raised {type(exc).__name__}: {exc}")
                 return 1
             finally:
-                try:
+                with contextlib.suppress(Exception):
                     client.logout()
-                except Exception:
-                    pass
     except PipelineBusy as exc:
         print(f"FAIL: {exc}")
         return 1
@@ -679,10 +682,8 @@ def _cmd_racecard(_args: argparse.Namespace) -> int:
         print(f"FAIL: racecard capture raised {type(exc).__name__}: {exc}")
         return 1
     finally:
-        try:
+        with contextlib.suppress(Exception):
             client.logout()
-        except Exception:
-            pass
     if result.venue_warning:
         # The capture itself is saved, but the hourly job must not report
         # success while the venue store is failing every hour.
@@ -1143,7 +1144,7 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
 
     from pathlib import Path
 
-    creds, schedule_cfg = _load_creds_and_schedule()
+    _creds, schedule_cfg = _load_creds_and_schedule()
 
     try:
         from .scheduler.installers import get_installer

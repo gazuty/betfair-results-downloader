@@ -49,7 +49,7 @@ def _history(tmp_path: Path, records: list) -> Path:
 
 
 @pytest.mark.parametrize(
-    "records,expected",
+    ("records", "expected"),
     [
         ([], 0),
         ([OK], 0),
@@ -339,7 +339,7 @@ def _retry_job(monkeypatch, installed: bool, loaded: bool = True) -> None:
 
     monkeypatch.setattr(
         "betfair_results_downloader.scheduler.installers.get_installer",
-        lambda: _Installer(),
+        _Installer,
     )
 
 
@@ -705,7 +705,7 @@ SCHEDULED_FAILURE = {"kind": "scheduled", "attempt_id": "s1", **FAILED}
 
 
 @pytest.mark.parametrize(
-    "records,expected",
+    ("records", "expected"),
     [
         # A claim and its outcome are one attempt.
         ([FAILED, _claim("a"), _outcome("a")], 2),
@@ -752,7 +752,7 @@ def test_five_failed_retries_after_a_failure_reach_the_limit(
     failing = RunResult(ok=False, status="failed", message="auth", retry_wanted=True)
     runs = 0
     for _hour in range(8):
-        code, ran = _real_retry(
+        _code, ran = _real_retry(
             monkeypatch, log_dir, tmp_path / "results", pipeline=failing
         )
         runs += ran.call_count
@@ -1031,7 +1031,7 @@ def test_the_claim_is_flushed_to_disk(tmp_path, monkeypatch) -> None:
     from betfair_results_downloader.scheduler.retry import claim_attempt
 
     synced: list[int] = []
-    monkeypatch.setattr(state.os, "fsync", lambda fd: synced.append(fd))
+    monkeypatch.setattr(state.os, "fsync", synced.append)
     assert claim_attempt(_history(tmp_path, [FAILED]), "abc").run is True
     assert len(synced) == 1
     assert _records(tmp_path)[-1]["attempt_id"] == "abc"

@@ -61,7 +61,7 @@ def test_an_invalid_response_says_how_big_the_reply_was_not_what_was_in_it() -> 
 
 
 @pytest.mark.parametrize(
-    "exc,expected",
+    ("exc", "expected"),
     [
         (RuntimeError("catalogue down"), "RuntimeError: catalogue down"),
         (

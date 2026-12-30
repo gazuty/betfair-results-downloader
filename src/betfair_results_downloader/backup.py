@@ -48,6 +48,7 @@ directory and nothing off the machine; only looking at the cloud side
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import hashlib
 import json
@@ -61,10 +62,12 @@ import threading
 import time
 import uuid
 import zlib
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
+from functools import partial
 from pathlib import Path
-from typing import Callable, Iterable, Optional, Sequence
+from typing import cast
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +141,7 @@ def dates_to_keep(dates: Iterable[date], tiers: RetentionTiers) -> set[date]:
     return keep
 
 
-def _dated(name: str) -> Optional[date]:
+def _dated(name: str) -> date | None:
     """The date in a snapshot or bundle name; None for any other file."""
     match = _SNAPSHOT_NAME_RE.match(name) or _BUNDLE_NAME_RE.match(name)
     if not match:
@@ -162,7 +165,7 @@ def _entry(source: Path, source_stat: os.stat_result) -> dict[str, object]:
     }
 
 
-def _entry_matches(entry: Optional[dict[str, object]], stat: os.stat_result) -> bool:
+def _entry_matches(entry: dict[str, object] | None, stat: os.stat_result) -> bool:
     """Whether ``entry`` describes the version of the file ``stat`` is of."""
     return (
         entry is not None
@@ -171,7 +174,7 @@ def _entry_matches(entry: Optional[dict[str, object]], stat: os.stat_result) -> 
     )
 
 
-def _is_short(manifest: Optional[dict[str, dict[str, object]]], name: str) -> bool:
+def _is_short(manifest: dict[str, dict[str, object]] | None, name: str) -> bool:
     """
     Whether the manifest records ``name`` as a bundle short of members.
     With no manifest to go by, a file counts as whole: the cautious side,
@@ -211,14 +214,15 @@ def _stores_last_backed_up(
             and isinstance(entry.get("stores"), list)
         }
         if whole:
-            expected.update(str(store) for store in whole[max(whole)]["stores"])
+            stores = cast("list[object]", whole[max(whole)]["stores"])
+            expected.update(str(store) for store in stores)
     return expected
 
 
 _UNFINISHED = object()
 
 
-def _within(seconds: Optional[float], work: Callable[[], object]) -> object:
+def _within(seconds: float | None, work: Callable[[], object]) -> object:
     """
     Run ``work`` and return its result, or ``_UNFINISHED`` when it has not
     returned after ``seconds`` (None waits for as long as it takes).
@@ -245,7 +249,7 @@ def _within(seconds: Optional[float], work: Callable[[], object]) -> object:
     def _run() -> None:
         try:
             outcome.append(work())
-        except BaseException as exc:  # noqa: BLE001 - handed to the caller
+        except BaseException as exc:
             failure.append(exc)
 
     worker = threading.Thread(target=_run, name="backup-target", daemon=True)
@@ -419,7 +423,7 @@ def _load_manifest(backup_dir: Path) -> tuple[dict[str, dict[str, object]], bool
 
 
 def read_manifest(
-    backup_dir: Path, mirror: Optional[Path] = None
+    backup_dir: Path, mirror: Path | None = None
 ) -> dict[str, dict[str, object]]:
     """
     The ``files`` table of a destination's manifest, for reporting; empty
@@ -450,9 +454,7 @@ def mirror_path(results_csv_dir: Path, backup_dir: Path) -> Path:
     return results_csv_dir / MIRROR_DIRNAME / f"{stem or 'target'}-{digest}.json"
 
 
-def _load_mirror(
-    path: Path, backup_dir: Path
-) -> Optional[dict[str, dict[str, object]]]:
+def _load_mirror(path: Path, backup_dir: Path) -> dict[str, dict[str, object]] | None:
     """
     The ``files`` table of this machine's copy of ``backup_dir``'s
     manifest; None when there is no copy or it cannot be used.
@@ -511,11 +513,11 @@ class _ManifestRead:
 
     # None: the target has a manifest, it could not be read, and there is
     # no copy to fall back on.
-    files: Optional[dict[str, dict[str, object]]]
+    files: dict[str, dict[str, object]] | None
     # The target's manifest parsed but was not one, and starts again.
     damaged: bool
     # Why the target's own manifest could not be read, when it could not.
-    unreadable: Optional[str] = None
+    unreadable: str | None = None
 
 
 def _load_manifest_or_mirror(backup_dir: Path, mirror: Path) -> _ManifestRead:
@@ -541,10 +543,8 @@ def _write_json(target: Path, body: dict[str, object]) -> None:
         tmp.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
         tmp.replace(target)
     except OSError:
-        try:
+        with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
 
 
@@ -592,10 +592,8 @@ def _forget_mirror(path: Path) -> None:
     one. The mtime check in :func:`_load_mirror` already refuses a stale
     copy; this keeps the window from holding one at all. Best-effort.
     """
-    try:
+    with contextlib.suppress(OSError):
         path.unlink(missing_ok=True)
-    except OSError:
-        pass
 
 
 def run_backup(
@@ -604,10 +602,10 @@ def run_backup(
     *,
     tiers: RetentionTiers,
     extra_files: Sequence[Path] = (),
-    status_cb: Optional[Callable[[str], None]] = None,
-    now_utc: Optional[datetime] = None,
-    target_time_limit: Optional[float] = None,
-) -> Optional[str]:
+    status_cb: Callable[[str], None] | None = None,
+    now_utc: datetime | None = None,
+    target_time_limit: float | None = None,
+) -> str | None:
     """
     Back the working set up to every directory in ``backup_dirs``.
 
@@ -642,19 +640,22 @@ def run_backup(
         try:
             read = _within(
                 target_time_limit,
-                lambda d=backup_dir: read_manifest(d, mirror_path(results_csv_dir, d)),
+                partial(
+                    read_manifest, backup_dir, mirror_path(results_csv_dir, backup_dir)
+                ),
             )
         except Exception:
             # The copy step reads it again and reports what is wrong.
             read = {}
         spent[backup_dir] = time.monotonic() - began
         if read is _UNFINISHED:
-            assert target_time_limit is not None
+            # _UNFINISHED only comes back when a limit was given.
+            assert target_time_limit is not None  # noqa: S101
             warnings.append(_not_responding(backup_dir, target_time_limit))
         else:
             manifests[backup_dir] = read  # type: ignore[assignment]
-    staging: Optional[Path] = None
-    bundle: Optional[Path] = None
+    staging: Path | None = None
+    bundle: Path | None = None
     undelivered: list[str] = []
     bundle_missing: list[str] = []
     bundle_stores: list[str] = []
@@ -701,9 +702,10 @@ def run_backup(
             )
             warning = _within(
                 remaining,
-                lambda d=backup_dir: backup_compressed_outputs(
+                partial(
+                    backup_compressed_outputs,
                     results_csv_dir,
-                    d,
+                    backup_dir,
                     tiers=tiers,
                     bundle=bundle,
                     undelivered=undelivered,
@@ -714,7 +716,8 @@ def run_backup(
                 ),
             )
             if warning is _UNFINISHED:
-                assert target_time_limit is not None
+                # _UNFINISHED only comes back when a limit was given.
+                assert target_time_limit is not None  # noqa: S101
                 warning = _not_responding(backup_dir, target_time_limit)
             if warning:
                 warnings.append(str(warning))
@@ -739,14 +742,14 @@ def backup_compressed_outputs(
     backup_dir: Path,
     *,
     retention: int = 14,
-    tiers: Optional[RetentionTiers] = None,
-    bundle: Optional[Path] = None,
+    tiers: RetentionTiers | None = None,
+    bundle: Path | None = None,
     undelivered: Sequence[str] = (),
     bundle_missing: Sequence[str] = (),
     bundle_stores: Sequence[str] = (),
-    status_cb: Optional[Callable[[str], None]] = None,
-    now_utc: Optional[datetime] = None,
-) -> Optional[str]:
+    status_cb: Callable[[str], None] | None = None,
+    now_utc: datetime | None = None,
+) -> str | None:
     """
     Best-effort wrapper around :func:`_backup_compressed_outputs_inner`.
 
@@ -782,13 +785,13 @@ def _backup_compressed_outputs_inner(
     backup_dir: Path,
     *,
     tiers: RetentionTiers,
-    bundle: Optional[Path],
+    bundle: Path | None,
     undelivered: Sequence[str],
     bundle_missing: Sequence[str],
     bundle_stores: Sequence[str],
-    status_cb: Optional[Callable[[str], None]],
+    status_cb: Callable[[str], None] | None,
     now_utc: datetime,
-) -> Optional[str]:
+) -> str | None:
     """
     Copy dated snapshots and yearly archives from ``results_csv_dir`` (and
     ``bundle``, when there is one) into ``backup_dir``, prune the dated
@@ -941,10 +944,8 @@ def _backup_compressed_outputs_inner(
         except OSError as exc:
             problems.append(f"{src.name}: {exc}")
             failed.append(src.name)
-            try:
+            with contextlib.suppress(OSError):
                 tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
 
     if tiers.prunes:
         try:
@@ -1061,7 +1062,7 @@ class VerifyResult:
 
     checked: int
     problems: list[str]
-    written_utc: Optional[str]
+    written_utc: str | None
     # Worth saying, but not a failed check: see verify_backup.
     notes: list[str] = field(default_factory=list)
 
@@ -1092,7 +1093,7 @@ def verify_backup(backup_dir: Path) -> VerifyResult:
     """
     problems: list[str] = []
     notes: list[str] = []
-    written: Optional[str] = None
+    written: str | None = None
     try:
         loaded = json.loads((backup_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
         if isinstance(loaded, dict) and isinstance(loaded.get("writtenUtc"), str):
@@ -1153,7 +1154,9 @@ def verify_backup(backup_dir: Path) -> VerifyResult:
                     # A sound archive that never held everything: it
                     # stays a problem for as long as it is kept, whatever
                     # later backups delivered.
-                    members = "; ".join(str(item) for item in short_of)
+                    members = "; ".join(
+                        str(item) for item in cast("list[object]", short_of)
+                    )
                     problems.append(f"{name}: short of member(s): {members}")
                 size = path.stat().st_size
                 if size != entry.get("bytes"):

@@ -17,7 +17,6 @@ import pytest
 from betfair_results_downloader.__main__ import main
 from betfair_results_downloader.commission import COMMISSION_COLUMNS
 from betfair_results_downloader.market_status import STATUS_COLUMNS
-from betfair_results_downloader.slack_notify import escape_mrkdwn
 from betfair_results_downloader.reporting.breakout import (
     BreakoutFigures,
     BreakoutSpec,
@@ -27,6 +26,7 @@ from betfair_results_downloader.reporting.breakout import (
 from betfair_results_downloader.reporting.daily_dm_report import (
     build_daily_dm_report_from_dataframe,
 )
+from betfair_results_downloader.slack_notify import escape_mrkdwn
 
 SYDNEY = ZoneInfo("Australia/Sydney")
 # Saturday 6 June 2026, 9:00 PM Sydney. Week started Sunday 31 May; month

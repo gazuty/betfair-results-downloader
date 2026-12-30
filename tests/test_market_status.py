@@ -463,7 +463,7 @@ class TestPersistence:
     ) -> None:
         path = tmp_path / ms.STATUS_FILENAME
         path.write_bytes(b"\xff\xfe\x00garbage,,,\n\x00")
-        with pytest.raises(Exception):
+        with pytest.raises(UnicodeDecodeError):
             ms.load_market_status(path)
 
     def test_older_file_without_new_columns_loads(self, tmp_path: Path) -> None:
@@ -553,7 +553,7 @@ class TestUpdate:
         before = path.read_text(encoding="utf-8")
 
         class _Broken:
-            class betting:  # noqa: N801 - mirrors the client attribute
+            class betting:
                 @staticmethod
                 def list_market_book(market_ids):
                     raise RuntimeError("boom")

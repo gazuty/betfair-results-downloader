@@ -182,7 +182,7 @@ def claim_attempt(log_dir: str | Path, attempt_id: str) -> RetryDecision:
     The claim itself counts as a failed attempt until an outcome with the
     same ``attempt_id`` is on record.
     """
-    from .state import append_run_history  # noqa: PLC0415
+    from .state import append_run_history
 
     decision = decide_retry(log_dir)
     if not decision.run:

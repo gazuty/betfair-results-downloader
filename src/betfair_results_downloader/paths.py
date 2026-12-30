@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from .backup import RetentionTiers
 
@@ -32,7 +32,8 @@ def resolve_results_dir(creds: dict[str, Any]) -> Path:
         raise ResultsDirNotConfigured(
             f"paths.results_csv_dir must be a string, got {type(raw).__name__}"
         )
-    if not (raw or "").strip():
+    text = (raw or "").strip()
+    if not text:
         raise ResultsDirNotConfigured(
             "paths.results_csv_dir is not set in credentials.json. Set it to "
             "the local working directory that holds cleared_orders_cleaned.csv "
@@ -40,10 +41,10 @@ def resolve_results_dir(creds: dict[str, Any]) -> Path:
             "locations was removed deliberately: OneDrive eviction corrupted "
             "reads of the canonical."
         )
-    return Path(raw.strip()).expanduser()
+    return Path(text).expanduser()
 
 
-def resolve_backup_dir(creds: dict[str, Any]) -> Optional[Path]:
+def resolve_backup_dir(creds: dict[str, Any]) -> Path | None:
     """
     Resolve the one-way backup directory from ``paths.backup_dir``.
 

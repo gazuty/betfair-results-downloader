@@ -22,7 +22,8 @@ import os
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Optional, Tuple
+from collections.abc import Callable
+from typing import Any
 
 _SLACK_POST_URL = "https://slack.com/api/chat.postMessage"
 _TIMEOUT_SECONDS = 15
@@ -38,7 +39,7 @@ class SlackNotConfigured(RuntimeError):
 LOCAL_SLACK_CONFIG = os.path.expanduser("~/.betfair/slack.json")
 
 
-def _read_local_config() -> Optional[dict[str, Any]]:
+def _read_local_config() -> dict[str, Any] | None:
     try:
         with open(LOCAL_SLACK_CONFIG, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -47,7 +48,7 @@ def _read_local_config() -> Optional[dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
-def load_slack_config(creds: Optional[dict[str, Any]] = None) -> Tuple[str, str]:
+def load_slack_config(creds: dict[str, Any] | None = None) -> tuple[str, str]:
     """
     Return (bot_token, channel), preferring ~/.betfair/slack.json over the
     ``slack`` section of credentials.json. Raises SlackNotConfigured.
@@ -109,7 +110,7 @@ def escape_mrkdwn(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _parse_retry_after(value: Optional[str]) -> Optional[float]:
+def _parse_retry_after(value: str | None) -> float | None:
     """Slack's Retry-After is whole seconds; anything unparsable is ignored."""
     if not value:
         return None
@@ -124,8 +125,8 @@ def _parse_retry_after(value: Optional[str]) -> Optional[float]:
 
 def post_message(
     text: str,
-    creds: Optional[dict[str, Any]] = None,
-    channel_override: Optional[str] = None,
+    creds: dict[str, Any] | None = None,
+    channel_override: str | None = None,
     *,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
@@ -162,21 +163,25 @@ def post_message(
         method="POST",
     )
 
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
     for attempt in range(1, _MAX_ATTEMPTS + 1):
-        delay: Optional[float] = None
+        delay: float | None = None
         try:
-            with urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS) as resp:
+            # The URL is the https constant above, never caller-supplied.
+            with urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS) as resp:  # noqa: S310
                 body = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             # HTTPError first: it subclasses URLError. 429 and 5xx are
             # transient; any other status is Slack telling us the request
             # itself is wrong, and repeating it would not change the answer.
-            if exc.code == 429:
-                delay = _parse_retry_after(exc.headers.get("Retry-After"))
-            elif exc.code < 500:
-                raise RuntimeError(f"Slack request failed: {exc}") from exc
-            last_error = exc
+            # An HTTPError is also the open response; close it once read, or
+            # each failed attempt leaves a socket for the collector to find.
+            with exc:
+                if exc.code == 429:
+                    delay = _parse_retry_after(exc.headers.get("Retry-After"))
+                elif exc.code < 500:
+                    raise RuntimeError(f"Slack request failed: {exc}") from exc
+                last_error = exc
         except (OSError, ValueError, http.client.HTTPException) as exc:
             # OSError covers URLError (DNS/connection failures), TimeoutError
             # (a read that times out after the connection is up), and

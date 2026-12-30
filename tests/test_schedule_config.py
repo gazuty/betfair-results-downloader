@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from betfair_results_downloader.config import parse_schedule_config
 from betfair_results_downloader.secrets import (
-    validate_credentials,
     _validate_schedule_section,
+    validate_credentials,
 )
-
 
 # ---------------------------------------------------------------------------
 # parse_schedule_config
@@ -77,7 +78,7 @@ class TestParseScheduleConfig:
 
     def test_schedule_config_is_frozen(self) -> None:
         cfg = parse_schedule_config({})
-        with pytest.raises(Exception):
+        with pytest.raises(dataclasses.FrozenInstanceError):
             cfg.enabled = True  # type: ignore[misc]
 
 
@@ -114,7 +115,7 @@ class TestValidateScheduleSection:
         assert warnings == []
 
     def test_missing_schedule_key_returns_no_errors(self) -> None:
-        errors, warnings = _validate_schedule_section({})
+        errors, _warnings = _validate_schedule_section({})
         assert errors == []
 
     def test_missing_certs_dir_is_an_error(self, tmp_path) -> None:
