@@ -261,3 +261,53 @@ def test_an_enrichment_exception_is_on_the_run_message(tmp_path: Path) -> None:
         "⚠️ Catalogue names: step failed (RuntimeError: no such column), so "
         "this run's rows were stored without names." in result.message
     )
+
+
+def test_a_restore_that_failed_is_retried_from_the_snapshot(tmp_path: Path) -> None:
+    """
+    The damaged cache is moved aside before the restore is written. If that
+    write fails (the disk is still full) the next run finds no cache and a
+    good snapshot, the only full copy left. Treating that as a first run
+    would overwrite the snapshot with that run's few markets.
+    """
+    _enrich(tmp_path, _both)
+    good = (tmp_path / SNAPSHOT_NAME).read_bytes()
+    (tmp_path / CACHE_NAME).write_bytes(b"")
+
+    with (
+        patch.object(
+            downloader_core, "_write_csv_atomically", side_effect=OSError("disk full")
+        ),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        _enrich(tmp_path, _nothing)
+    assert not (tmp_path / CACHE_NAME).exists()
+    assert (tmp_path / SNAPSHOT_NAME).read_bytes() == good
+
+    # Next run, disk freed. Nothing can be fetched again; all of it must
+    # come from the snapshot.
+    _df, result = _enrich(tmp_path, _nothing)
+
+    assert "catalogue cache was missing; restored 2 markets" in result.problem
+    assert result.cache_hits == 2
+    assert (tmp_path / CACHE_NAME).read_bytes() == good
+    assert (tmp_path / SNAPSHOT_NAME).read_bytes() == good
+
+
+def test_a_first_run_with_no_cache_and_no_snapshot_reports_nothing(
+    tmp_path: Path,
+) -> None:
+    _df, result = _enrich(tmp_path, _nothing)
+    assert result.problem == ""
+
+
+def test_an_unusable_snapshot_is_said_once_even_when_nothing_is_fetched(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / SNAPSHOT_NAME).write_bytes(b"\xff\xfe")
+
+    _df, first = _enrich(tmp_path, _nothing)
+    assert "its snapshot could not restore it" in first.problem
+
+    _df, second = _enrich(tmp_path, _nothing)
+    assert second.problem == ""

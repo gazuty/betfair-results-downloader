@@ -118,31 +118,49 @@ def _read_catalogue_cache(
     cache_path: Path, snapshot_path: Path
 ) -> tuple[pd.DataFrame, str]:
     """
-    ``(cache, problem)``; ``problem`` is "" when the cache read normally.
+    ``(cache, problem)``; ``problem`` is "" when the cache read normally, or
+    when there is neither a cache nor a snapshot (a first run).
 
     A cache that cannot be read is moved aside as ``<name>.damaged``, never
     overwritten, and never left in place to fail every later run. Its
     contents come back from the snapshot written beside it on every run:
     most of what the cache holds cannot be fetched again, because Betfair
     stops listing a market in the catalogue soon after it settles.
-    """
-    df_cache = _read_catalogue_frame(cache_path)
-    if df_cache is not None:
-        return df_cache, ""
 
-    damaged = cache_path.with_name(cache_path.name + ".damaged")
-    cache_path.replace(damaged)
+    A missing cache beside a snapshot is the same recovery, and must be:
+    if the restore itself fails (the disk is still full), the next run finds
+    exactly that, and the snapshot is the only full copy left. Starting
+    afresh there would overwrite it with that run's few markets.
+    """
+    damaged_note = ""
+    if cache_path.exists():
+        df_cache = _read_catalogue_frame(cache_path)
+        if df_cache is not None:
+            return df_cache, ""
+        damaged = cache_path.with_name(cache_path.name + ".damaged")
+        cache_path.replace(damaged)
+        what = "could not be read"
+        damaged_note = f" (damaged file kept as {damaged.name})"
+    elif snapshot_path.exists():
+        what = "was missing"
+    else:
+        return pd.DataFrame(), ""
+
     restored = _read_catalogue_frame(snapshot_path) if snapshot_path.exists() else None
     if restored is not None:
         _write_csv_atomically(restored, cache_path)
         return restored, (
-            f"catalogue cache could not be read; restored {len(restored):,} "
-            f"markets from its snapshot (damaged file kept as {damaged.name})"
+            f"catalogue cache {what}; restored {len(restored):,} markets "
+            f"from its snapshot{damaged_note}"
         )
+    # The snapshot is unusable too. Move it aside as well, or a run that
+    # fetches nothing would meet it, and say this, every time.
+    if snapshot_path.exists():
+        snapshot_path.replace(snapshot_path.with_name(snapshot_path.name + ".damaged"))
     return pd.DataFrame(), (
-        f"catalogue cache could not be read and its snapshot could not "
-        f"restore it; names of earlier markets are lost unless restored "
-        f"from a backup (damaged file kept as {damaged.name})"
+        f"catalogue cache {what} and its snapshot could not restore it; "
+        f"names of earlier markets are lost unless restored from a "
+        f"backup{damaged_note}"
     )
 
 
@@ -639,7 +657,7 @@ def enrich_with_market_catalogue(
     df_work["marketId"] = df_work["marketId"].astype(str)
 
     cache_problem = ""
-    if use_cache and cache_path.exists():
+    if use_cache:
         df_cache, cache_problem = _read_catalogue_cache(cache_path, snapshot_path)
         if cache_problem:
             say(f"Enrichment: {cache_problem}.")
