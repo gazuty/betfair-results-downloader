@@ -1,0 +1,9 @@
+# Optional: `pip install pre-commit && pre-commit install` runs the lint and
+# format checks on each commit. Keep `rev` equal to the ruff pin in the `dev`
+# extra of pyproject.toml.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+      - id: ruff-format

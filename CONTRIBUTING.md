@@ -2,41 +2,45 @@
 
 ## Development Setup
 
-macOS / Linux:
-
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
-pip install ruff pytest pytest-cov
+python -m pip install -e ".[dev]"
 ```
 
-Windows PowerShell:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e .
-pip install ruff pytest pytest-cov
-```
+The `dev` extra installs the test, lint and type-check tools. ruff and mypy
+are pinned to exact versions there, so everyone (and CI) gets the same verdict.
 
 ## Quality Checks
 
-Run all three before pushing — CI enforces them:
+Run all of them before pushing. CI enforces each one:
 
 ```bash
+make check              # the four commands below, in order
 ruff check .
-ruff format --check .   # or `ruff format .` to apply
+ruff format --check .   # `make format` applies the fixes
+mypy
 pytest -q
 ```
 
-The lint rule selection is pinned in `pyproject.toml` (`[tool.ruff.lint] select`)
-so results don't drift when a newer ruff changes its defaults. Broaden the
-selection deliberately, not by upgrading ruff.
+- **Lint.** The rule families are named in `pyproject.toml`
+  (`[tool.ruff.lint] select`), with a reason beside every exception. Add a
+  family deliberately, never by upgrading ruff.
+- **Types.** `mypy` checks `src/`. New functions carry type hints.
+- **Tests.** Warnings are errors (`filterwarnings = ["error"]`), so a
+  deprecation in pandas or the standard library fails the suite on the day
+  it appears. Run the suite from a separate checkout or worktree if you also
+  run the scheduled job from this one.
+- **Coverage.** `pytest --cov=betfair_results_downloader` reports it; CI
+  prints the table on every run.
 
-CI runs the same three checks on Python 3.10, 3.12, 3.13 and 3.14 (Ubuntu).
-Coverage is reported in CI; locally, `pytest --cov=betfair_results_downloader`
-needs `pytest-cov` installed.
+CI runs lint, format and types once (Python 3.14), the tests on Python 3.10
+to 3.14 on Linux and on 3.14 on macOS, and a `lock` job that installs from
+`requirements.lock.txt`, runs the lock tests and audits every pin against
+the vulnerability advisories (`make audit` does the same locally).
+
+Optional: `pip install pre-commit && pre-commit install` runs the lint and
+format checks on each commit.
 
 ## Pull Request Workflow
 
@@ -48,8 +52,7 @@ Every change, however small, goes through the same loop:
 3. **Tests at every layer** — pure logic, pipeline wiring and failure isolation,
    and the CLI surface. A test must be able to fail for the reason it exists.
    Tests whose expectations change by design are updated, not deleted.
-4. **Local gates** before every push: `ruff check .`, `ruff format --check .`,
-   `pytest -q`.
+4. **Local gates** before every push: `make check`.
 5. **Open the PR** with an imperative title and a body that says why, what, and
    how it was verified (include any live-data check that was run).
 6. **CI green** on every matrix job.
@@ -93,5 +96,5 @@ git update-index --no-skip-worktree notebooks/betfair_results_downloader.ipynb
 
 - Bump version in `pyproject.toml`
 - Rename the `[Unreleased]` section in `CHANGELOG.md` to the version (add a fresh empty `[Unreleased]`)
-- Run `ruff check .`, `ruff format --check .`, `pytest -q`
+- Run `make check`
 - `git tag -a vX.Y.Z -m "..."` and `git push --follow-tags`

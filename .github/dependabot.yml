@@ -1,0 +1,15 @@
+# Weekly pull requests for the pinned GitHub Actions, the runtime lock and the
+# pinned lint and type-check tools. Each still goes through CI and review.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      runtime-lock:
+        patterns: ["*"]
