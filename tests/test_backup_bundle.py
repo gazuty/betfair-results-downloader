@@ -1826,3 +1826,22 @@ def test_backup_command_refuses_malformed_retention_before_pruning(
     assert main(["backup"]) == 2
     assert "invalid backup configuration" in capsys.readouterr().out
     assert len(list(dst.glob("cleared_orders_cleaned_*.csv.gz"))) == 3
+
+
+def test_files_that_come_and_go_are_not_stores(tmp_path: Path) -> None:
+    """
+    Once a stray file is in a bundle, its later absence reads as a missing
+    store and every backup after that warns.
+    """
+    from betfair_results_downloader.backup import build_state_bundle
+
+    src = _working_set(tmp_path)
+    (src / ".cache" / ".DS_Store").write_bytes(b"finder")
+    (src / ".cache" / "market_catalogue_event_cache.csv.damaged").write_text("x")
+    bundle = tmp_path / "bundle.tar.gz"
+
+    assert build_state_bundle(src, [], bundle) == []
+    assert sorted(_bundle_members(bundle)) == [
+        ".cache/market_commission.csv",
+        ".cache/venue_tracks.csv",
+    ]

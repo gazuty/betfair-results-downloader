@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -336,7 +337,10 @@ def publish_to_azure_sql(
         )
     except Exception as e:
         if conn is not None:
-            conn.rollback()
+            # A rollback on a connection the failure has already broken
+            # raises too, and would replace the error worth reporting.
+            with contextlib.suppress(Exception):
+                conn.rollback()
         # With no connection the failure was in opening one, the only place
         # a missing OpenSSL can show.
         detail = explain_connect_error(e) if conn is None else str(e)

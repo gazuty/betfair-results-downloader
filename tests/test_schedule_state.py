@@ -243,3 +243,19 @@ class TestSuccessMarker:
         write_today_success_marker(tmp_path, TODAY, marker_namespace="utc")
         assert (tmp_path / "last_success_local_2026-04-06.marker").exists()
         assert (tmp_path / "last_success_utc_2026-04-06.marker").exists()
+
+
+def test_the_state_connection_is_closed_after_a_read_and_a_write() -> None:
+    """pyodbc's own context manager commits but leaves the connection open."""
+    creds = {"user": {"db_user_id": "user-1"}}
+    for call in (
+        lambda: read_schedule_state(creds),
+        lambda: upsert_schedule_state(creds, TODAY, TODAY, "UTC", "success", "ok"),
+    ):
+        mock_conn, _ = _make_mock_conn()
+        with patch(
+            "betfair_results_downloader.scheduler.state._open_azure_connection",
+            return_value=mock_conn,
+        ):
+            call()
+        mock_conn.close.assert_called_once()

@@ -722,6 +722,33 @@ def test_a_recent_market_with_no_status_row_is_held_back() -> None:
     result = _build(bets, store, status=_status([]))
     assert result.feed.empty
     assert result.meta["heldStatusUncheckedMarkets"] == 1
+    # Settled four hours ago: the next run will check it, so no warning yet.
+    assert result.warnings == []
+
+
+def test_a_market_without_status_for_two_days_is_warned_about() -> None:
+    """Every run seeds unrecorded markets, so two days without a row is a fault."""
+    bets = _bets(
+        [("1", "1.100", "2", "2026-11-11T08:00:00.000Z", "-3.0", "Open 2026", "Winner")]
+    )
+    store = _store(
+        [
+            (
+                "1.100",
+                "2",
+                "2026-11-11T08:00:00.000Z",
+                "1",
+                "-3.00",
+                "0.00",
+                "2026-11-11T09:00:00Z",
+            )
+        ]
+    )
+    result = _build(bets, store, status=_status([]))
+    assert result.feed.empty
+    assert len(result.warnings) == 1
+    assert "1 market(s) held back with no settlement status" in result.warnings[0]
+    assert "Market status" in result.warnings[0]
 
 
 def test_an_old_race_with_no_status_row_predates_tracking_and_is_final() -> None:
@@ -1239,6 +1266,132 @@ def test_a_backfilled_archive_market_reaches_the_feed_once(
     second = build_market_results_from_disk(tmp_path, now=NOW)
     assert sorted(second.feed["marketId"]) == ["1.100", "1.900"]
     assert second.meta["carriedForwardMarkets"] == 1
+
+
+def test_an_archived_market_held_back_is_looked_at_again(tmp_path: Path) -> None:
+    """
+    A backfilled archive market whose commission has not been read yet is
+    held back. The archives must be read again on the next build, or the
+    market would never reach the feed once its commission arrives.
+    """
+    recent = _bets(
+        [
+            (
+                "1",
+                "1.100",
+                "1",
+                "2026-11-14T08:00:00.000Z",
+                "10.0",
+                "A v B",
+                "Correct Score",
+            )
+        ]
+    )
+    archived = _bets(
+        [
+            (
+                "9",
+                "1.900",
+                "1",
+                "2026-01-10T08:00:00.000Z",
+                "6.0",
+                "E v F",
+                "Correct Score",
+            )
+        ]
+    )
+    recent_row = (
+        "1.100",
+        "1",
+        "2026-11-14T08:00:00.000Z",
+        "1",
+        "10.00",
+        "0.50",
+        "2026-11-14T09:00:00Z",
+    )
+    _seed_disk(tmp_path, recent, _store([recent_row]))
+    archived.to_csv(tmp_path / "cleared_orders_archive_2026.csv.gz", index=False)
+    save_market_status(
+        _closed_for(pd.concat([recent, archived])),
+        resolve_status_path(tmp_path / ".cache"),
+    )
+
+    first = build_market_results_from_disk(tmp_path, now=NOW)
+    assert sorted(first.feed["marketId"]) == ["1.100"]
+    assert first.meta["archiveSignature"] is None, "not recorded while one waits"
+    write_market_results(tmp_path, first)
+
+    # A later run reads the commission.
+    archived_row = (
+        "1.900",
+        "1",
+        "2026-01-10T08:00:00.000Z",
+        "1",
+        "6.00",
+        "0.30",
+        "2026-11-15T10:00:00Z",
+    )
+    save_market_commission(
+        _store([recent_row, archived_row]),
+        resolve_commission_path(tmp_path / ".cache"),
+    )
+    second = build_market_results_from_disk(tmp_path, now=NOW)
+    assert sorted(second.feed["marketId"]) == ["1.100", "1.900"]
+    assert second.meta["archiveSignature"] is not None
+
+
+def test_an_archived_market_past_commission_reach_does_not_keep_archives_open(
+    tmp_path: Path,
+) -> None:
+    """It can never be completed, so waiting for it would re-read for good."""
+    recent = _bets(
+        [
+            (
+                "1",
+                "1.100",
+                "1",
+                "2026-11-14T08:00:00.000Z",
+                "10.0",
+                "A v B",
+                "Correct Score",
+            )
+        ]
+    )
+    old = _bets(
+        [
+            (
+                "9",
+                "1.900",
+                "1",
+                "2025-06-01T08:00:00.000Z",
+                "6.0",
+                "E v F",
+                "Correct Score",
+            )
+        ]
+    )
+    store = _store(
+        [
+            (
+                "1.100",
+                "1",
+                "2026-11-14T08:00:00.000Z",
+                "1",
+                "10.00",
+                "0.50",
+                "2026-11-14T09:00:00Z",
+            )
+        ]
+    )
+    _seed_disk(tmp_path, recent, store)
+    old.to_csv(tmp_path / "cleared_orders_archive_2025.csv.gz", index=False)
+    save_market_status(
+        _closed_for(pd.concat([recent, old])),
+        resolve_status_path(tmp_path / ".cache"),
+    )
+    result = build_market_results_from_disk(tmp_path, now=NOW)
+    assert sorted(result.feed["marketId"]) == ["1.100"]
+    assert result.meta["archiveSignature"] is not None
 
 
 def test_a_market_older_than_betfairs_commission_reach_is_counted_not_alerted() -> None:

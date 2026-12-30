@@ -146,6 +146,9 @@ class DailyDmReport:
     breakout_problems: tuple[str, ...] = ()
     # Yearly archives the report needed and could not read.
     unreadable_archives: tuple[str, ...] = ()
+    # Bet rows whose settled time did not parse. They cannot be placed in
+    # any window, so they are in no figure, and the report says so.
+    unreadable_settled_rows: int = 0
 
 
 # The pipeline runs four times a day, so anything older than half a day means
@@ -287,6 +290,7 @@ def _format_report(
     breakouts: tuple[BreakoutReport, ...] = (),
     breakout_problems: tuple[str, ...] = (),
     unreadable_archives: tuple[str, ...] = (),
+    unreadable_settled_rows: int = 0,
 ) -> str:
     # Title and timestamp share the first line so a Slack push notification,
     # which previews only the start of the message, says which report it is.
@@ -320,6 +324,13 @@ def _format_report(
         lines.append(
             f"⚠️ {unreadable_profit_rows:,} {noun} an unreadable profit "
             f"(counted as $0.00){where}"
+        )
+    if unreadable_settled_rows:
+        noun = "bet row has" if unreadable_settled_rows == 1 else "bet rows have"
+        lines.append("")
+        lines.append(
+            f"⚠️ {unreadable_settled_rows:,} {noun} an unreadable settled "
+            f"time and are left out of every figure"
         )
     if unreadable_archives:
         # Their rows are simply absent from the figures below, which would
@@ -698,6 +709,9 @@ def build_daily_dm_report_from_dataframe(
         raise ValueError("Input data could not be normalized with settled_dt_local")
 
     settled = normalized.dropna(subset=["settled_dt_local"]).copy()
+    # A row with no usable settled time belongs to no window. Dropping it
+    # without a word would leave totals that read as complete.
+    unreadable_settled_rows = len(normalized) - len(settled)
 
     # Freshness is measured here, before any filtering below. It answers
     # "is the pipeline still delivering", not "have my sports run lately" --
@@ -808,6 +822,7 @@ def build_daily_dm_report_from_dataframe(
         breakouts=breakout_reports,
         breakout_problems=breakout_problems,
         unreadable_archives=unreadable_archives,
+        unreadable_settled_rows=unreadable_settled_rows,
     )
 
     return DailyDmReport(
@@ -833,6 +848,7 @@ def build_daily_dm_report_from_dataframe(
         breakouts=breakout_reports,
         breakout_problems=breakout_problems,
         unreadable_archives=unreadable_archives,
+        unreadable_settled_rows=unreadable_settled_rows,
     )
 
 

@@ -431,6 +431,20 @@ def test_prune_drops_only_old_closed_rows() -> None:
     assert ms.prune_closed(frame, now=NOW, keep_days=0).equals(frame)
 
 
+def test_prune_keeps_the_row_of_a_market_the_canonical_still_holds() -> None:
+    """
+    With archiving off the canonical outlives the row; without the row the
+    feed would hold the market back until the next run checked it again.
+    """
+    frame = _frame(
+        _status_row("1.old", "CLOSED", closedObservedUtc="2026-01-01T00:00:00Z"),
+        _status_row("1.gone", "CLOSED", closedObservedUtc="2026-01-01T00:00:00Z"),
+    )
+    canonical = pd.DataFrame({"marketId": ["1.old", "1.other"]}, dtype=str)
+    pruned = ms.prune_closed(frame, now=NOW, keep_days=90, still_held=canonical)
+    assert pruned["marketId"].tolist() == ["1.old"]
+
+
 # -----------------------------
 # persistence
 # -----------------------------

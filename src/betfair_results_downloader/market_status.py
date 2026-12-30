@@ -506,14 +506,30 @@ def prune_closed(
     *,
     now: datetime | None = None,
     keep_days: int = DEFAULT_KEEP_CLOSED_DAYS,
+    still_held: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Drop CLOSED rows whose close was observed more than ``keep_days`` ago."""
+    """
+    Drop CLOSED rows whose close was observed more than ``keep_days`` ago.
+
+    A row for a market ``still_held`` (the canonical frame) contains is
+    kept whatever its age. With archiving off, or set beyond ``keep_days``,
+    the canonical outlives the row; the feed holds back a non-racing market
+    that has no row, so pruning it made the market vanish from the feed
+    until the next run checked it again.
+    """
     if df_status is None or df_status.empty or keep_days <= 0:
         return df_status
     closed_at = _parse_utc(df_status["closedObservedUtc"])
     cutoff = pd.Timestamp(_now_utc(now)) - timedelta(days=keep_days)
     is_closed = ~df_status["status"].map(is_pending_status)
     stale = is_closed & closed_at.notna() & (closed_at < cutoff)
+    if (
+        still_held is not None
+        and not still_held.empty
+        and "marketId" in still_held.columns
+    ):
+        held_keys = set(still_held["marketId"].dropna().astype(str).map(decimal_key))
+        stale &= ~df_status["marketId"].astype(str).map(decimal_key).isin(held_keys)
     return df_status.loc[~stale].reset_index(drop=True)
 
 
@@ -595,7 +611,9 @@ def update_market_status(
         client, to_check, batch_size=batch_size, sleep_seconds=sleep_seconds
     )
     merged = merge_statuses(df_status, observed, now=now)
-    merged = prune_closed(merged, now=now, keep_days=keep_closed_days)
+    merged = prune_closed(
+        merged, now=now, keep_days=keep_closed_days, still_held=df_canonical
+    )
     save_market_status(merged, path)
 
     pending_now = int(merged["status"].map(is_pending_status).sum())

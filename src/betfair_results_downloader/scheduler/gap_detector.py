@@ -158,12 +158,3 @@ def derive_coverage_dates(
     covered_utc = to_dt_utc.astimezone(timezone.utc).date()
     covered_local = to_dt_utc.astimezone(tz).date()
     return covered_utc, covered_local
-
-
-def cold_start_default_dates(schedule_cfg: ScheduleConfig) -> tuple[date, date]:
-    scheduler_now = get_scheduler_now(schedule_cfg)
-    start = (
-        scheduler_now.now_utc - timedelta(days=schedule_cfg.max_backfill_days)
-    ).date()
-    end = scheduler_now.now_utc.date()
-    return start, end

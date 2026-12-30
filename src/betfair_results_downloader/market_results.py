@@ -134,6 +134,10 @@ _CANONICAL_COLUMNS = [
 # still missing after this long is stuck, not late, and is worth a warning.
 STUCK_COMMISSION_HOURS = 48
 
+# The same patience for a market with no settlement-status row. Four runs a
+# day each seed unrecorded markets, so two days without a row is a fault.
+STUCK_STATUS_HOURS = 48
+
 # A market must have a settlement-status row before it is published, unless
 # it is a racing market settled more than this many days ago. The report's
 # rule that "no row means final" would otherwise publish an outright that
@@ -213,10 +217,15 @@ def _hold_unchecked(
     final: pd.DataFrame,
     market_status: pd.DataFrame | None,
     now_utc: datetime,
-) -> tuple[pd.DataFrame, int]:
-    """Drop markets that must have a status row and don't; return the count."""
+) -> tuple[pd.DataFrame, int, int]:
+    """
+    Drop markets that must have a status row and don't.
+
+    Returns ``(the rest, markets held, markets held that are stuck)``; a
+    stuck market has had no status row for :data:`STUCK_STATUS_HOURS`.
+    """
     if final.empty:
-        return final, 0
+        return final, 0, 0
     recorded: set[str] = set()
     if market_status is not None and not market_status.empty:
         recorded = set(
@@ -258,7 +267,15 @@ def _hold_unchecked(
         provisional & ~racing & (was_pending | (latest >= cutoff)) & ~archive_only
     )
     held = unchecked | unconfirmed
-    return final.loc[~held], int(keys[held].nunique())
+    # A market with no status row two days after its last leg is not merely
+    # waiting for the next run: every run seeds unrecorded markets, so the
+    # status step is failing or not reaching it. An archive-only market is
+    # left out, because the seed does not read the archives and it waits
+    # by design until it is old enough to be final.
+    stuck_cutoff = pd.Timestamp(now_utc) - pd.Timedelta(hours=STUCK_STATUS_HOURS)
+    all_archived = from_archive.groupby(keys).transform("all")
+    stuck = unchecked & ~all_archived & (latest < stuck_cutoff)
+    return final.loc[~held], int(keys[held].nunique()), int(keys[stuck].nunique())
 
 
 def _ever_pending_keys(market_status: pd.DataFrame | None) -> set[str]:
@@ -629,7 +646,9 @@ def build_market_results(
     data_through = settled["settled_dt_utc"].max() if not settled.empty else None
 
     final, pending_rows = apply_settlement_status(settled, market_status)
-    final, unchecked_markets = _hold_unchecked(final, market_status, now_utc)
+    final, unchecked_markets, stuck_unchecked = _hold_unchecked(
+        final, market_status, now_utc
+    )
     final = final.reset_index(drop=True)
     commission = market_commission_frame(final, market_commission, market_status)
 
@@ -744,6 +763,13 @@ def build_market_results(
             f"'betfair-results backfill-commission --from YYYY-MM-DD --to "
             f"YYYY-MM-DD' over the days they settled."
         )
+    if stuck_unchecked:
+        warnings.append(
+            f"⚠️ Results feed: {stuck_unchecked:,} market(s) held back with no "
+            f"settlement status more than {STUCK_STATUS_HOURS}h after their "
+            f"last bet settled; the status check is failing or not reaching "
+            f"them. Look for 'Market status' errors in the scheduler log."
+        )
     if rate_check.alarming:
         warnings.append(
             f"⚠️ Results feed: {rate_check.disagreed:,} of {rate_check.checked:,} "
@@ -753,6 +779,9 @@ def build_market_results(
     irish_warning = irish_audit.warning()
     if irish_warning:
         warnings.append(irish_warning)
+    irish_note = irish_audit.note()
+    if irish_note:
+        logger.info(irish_note)
     logger.info(
         "Results feed: %d horse racing market(s) in the last %d days given a "
         "country by start time; commission rate disagreed on %d of %d checked; "
@@ -903,7 +932,9 @@ def build_market_results_from_disk(
     # carried row, which was built while its bets and status were current.
     # Unchanged archives are not read again.
     signature = archive_signature(results_dir)
-    if signature and signature != _previous_archive_signature(results_dir):
+    previous_signature = _previous_archive_signature(results_dir)
+    newly_archived = pd.DataFrame()
+    if signature and signature != previous_signature:
         from .downloader_core import _rows_not_already_held
 
         archived = _load_archives(results_dir)
@@ -918,6 +949,7 @@ def build_market_results_from_disk(
             )
             if len(extra):
                 df_raw = pd.concat([df_raw, extra], ignore_index=True)
+                newly_archived = extra
             logger.info(
                 "Results feed: read the yearly archives; %d new archived market(s).",
                 extra["marketId"].nunique() if len(extra) else 0,
@@ -932,9 +964,45 @@ def build_market_results_from_disk(
         now=now,
         venue_store=venue_store,
     )
-    result.meta["archiveSignature"] = signature
+    # Recording the new signature is what stops the archives being read
+    # again, so it is recorded only when every archived market that could
+    # still reach the feed has done so. One held back this run (commission
+    # not yet read, status not yet checked) has no feed row to carry
+    # forward; with the signature recorded it would never be looked at
+    # again.
+    waiting = _archived_markets_still_waiting(newly_archived, result.feed, now)
+    if waiting:
+        logger.info(
+            "Results feed: %d archived market(s) held back; the archives "
+            "will be read again on the next build.",
+            waiting,
+        )
+    result.meta["archiveSignature"] = previous_signature if waiting else signature
     result.warnings[:0] = warnings
     return result
+
+
+def _archived_markets_still_waiting(
+    newly_archived: pd.DataFrame, feed: pd.DataFrame, now: datetime | None
+) -> int:
+    """
+    How many archived markets read this build are not in the feed yet but
+    still could be.
+
+    A market settled longer ago than Betfair serves commission for can
+    never leave the held state, so it is not counted: waiting for it would
+    re-read the archives on every build for good.
+    """
+    if newly_archived.empty:
+        return 0
+    settled = pd.to_datetime(newly_archived["settledDate"], utc=True, errors="coerce")
+    latest_leg = settled.groupby(newly_archived["marketId"].map(decimal_key)).max()
+    reach = pd.Timestamp(_now_utc(now)) - pd.Timedelta(
+        days=DEFAULT_REQUERY_LOOKBACK_DAYS
+    )
+    reachable = set(latest_leg.index[latest_leg >= reach])
+    in_feed = set(feed["marketId"].astype(str).map(decimal_key))
+    return len(reachable - in_feed)
 
 
 def _replace_atomically(path: Path, payload: bytes) -> None:

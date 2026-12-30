@@ -172,3 +172,24 @@ class TestOpenSslFailureIsNamed:
         result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=False)
 
         assert result.message == f"Azure publish failed: {GENERIC_ERROR}"
+
+
+def test_a_failing_rollback_does_not_hide_the_publish_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_conn = MagicMock()
+    fake_conn.rollback.side_effect = RuntimeError("connection is dead")
+    fake_pyodbc = MagicMock()
+    fake_pyodbc.connect.return_value = fake_conn
+    monkeypatch.setattr(azure_publish, "pyodbc", fake_pyodbc)
+
+    def broken_read(conn, user):
+        raise RuntimeError("communication link failure")
+
+    monkeypatch.setattr(azure_publish, "read_existing_marketresults", broken_read)
+
+    result = publish_to_azure_sql(creds=CREDS, rows_to_write=ROWS, dry_run=False)
+
+    assert result.ok is False
+    assert "communication link failure" in result.message
+    fake_conn.close.assert_called_once()
