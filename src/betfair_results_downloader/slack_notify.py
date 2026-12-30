@@ -19,6 +19,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -46,6 +47,26 @@ def _read_local_config() -> dict[str, Any] | None:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def _local_config_problem() -> str:
+    """
+    Why ``~/.betfair/slack.json`` is unusable, or ``""`` when it is absent or
+    fine. Lets "Slack not configured" name a damaged file as the cause
+    instead of reporting only that no token was found.
+    """
+    try:
+        with open(LOCAL_SLACK_CONFIG, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return ""
+    except OSError as exc:
+        return f"{LOCAL_SLACK_CONFIG} could not be read ({type(exc).__name__})"
+    except ValueError:
+        return f"{LOCAL_SLACK_CONFIG} is not valid JSON"
+    if not isinstance(data, dict):
+        return f"{LOCAL_SLACK_CONFIG} does not contain a JSON object"
+    return ""
 
 
 def load_slack_config(creds: dict[str, Any] | None = None) -> tuple[str, str]:
@@ -84,14 +105,17 @@ def load_slack_config(creds: dict[str, Any] | None = None) -> tuple[str, str]:
         raise SlackNotConfigured("slack config is disabled (enabled=false)")
     token = str(cfg.get("bot_token", "")).strip()
     channel = str(cfg.get("channel", "")).strip()
-    if not token:
+    if not token or not channel:
+        missing = "bot_token" if not token else "channel"
+        problem = _local_config_problem()
         raise SlackNotConfigured(
-            f"no slack bot_token in {LOCAL_SLACK_CONFIG} or credentials.json"
+            f"no slack {missing} in {LOCAL_SLACK_CONFIG} or credentials.json"
+            + (f" ({problem})" if problem else "")
         )
-    if not channel:
-        raise SlackNotConfigured(
-            f"no slack channel in {LOCAL_SLACK_CONFIG} or credentials.json"
-        )
+    # The token goes into an HTTP header. A space or line break inside it is
+    # a paste error at best; refuse it without repeating it.
+    if re.search(r"\s", token):
+        raise SlackNotConfigured("slack bot_token contains a space or line break")
     return token, channel
 
 

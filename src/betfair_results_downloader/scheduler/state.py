@@ -30,6 +30,7 @@ from typing import Any
 
 from ..azure_common import build_conn_str as _build_conn_str
 from ..azure_common import explain_connect_error
+from ..config import azure_sql_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +58,23 @@ def _get_db_user_id(creds: dict[str, Any]) -> str:
     return str(user.get("db_user_id") or user.get("user_id") or "").strip()
 
 
+def azure_state_enabled(creds: dict[str, Any]) -> bool:
+    """
+    True when the run checkpoint lives in Azure: ``user.enable_azure_sql`` is
+    on and a server is named.
+
+    A filled-in ``azure_sql`` block alone is not enough. Someone who copied
+    the example settings but left Azure switched off has asked for no
+    database connection, and gets none: gap detection uses the canonical CSV.
+    """
+    azsql = creds.get("azure_sql") or {}
+    return azure_sql_enabled(creds) and bool(azsql.get("server"))
+
+
 def _open_azure_connection(creds: dict[str, Any]) -> Any | None:
     azsql = creds.get("azure_sql") or {}
-    if not azsql.get("server"):
-        logger.debug("azure_sql.server not configured, skipping Azure state.")
+    if not azure_state_enabled(creds):
+        logger.debug("Azure SQL is off or has no server, skipping Azure state.")
         return None
 
     try:

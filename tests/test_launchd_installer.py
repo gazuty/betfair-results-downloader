@@ -9,12 +9,11 @@ from unittest.mock import patch
 
 import pytest
 
-from betfair_results_downloader.config import ScheduleConfig
+from betfair_results_downloader.config import ScheduleConfig, parse_hh_mm
 from betfair_results_downloader.scheduler.installers.launchd import (
     LABEL,
     LaunchdInstaller,
     _build_calendar_intervals,
-    _parse_hh_mm,
     build_plist,
 )
 
@@ -40,22 +39,29 @@ def _cfg(**overrides) -> ScheduleConfig:
 
 
 # ---------------------------------------------------------------------------
-# _parse_hh_mm
+# parse_hh_mm
 # ---------------------------------------------------------------------------
 
 
 class TestParseHhMm:
     def test_valid_time(self) -> None:
-        assert _parse_hh_mm("06:00") == (6, 0)
-        assert _parse_hh_mm("23:59") == (23, 59)
-        assert _parse_hh_mm("00:00") == (0, 0)
+        assert parse_hh_mm("06:00") == (6, 0)
+        assert parse_hh_mm("23:59") == (23, 59)
+        assert parse_hh_mm("00:00") == (0, 0)
 
     def test_invalid_raises(self) -> None:
         with pytest.raises(ValueError):
-            _parse_hh_mm("not-a-time")  # no colon → ValueError from split logic
+            parse_hh_mm("not-a-time")  # no colon → ValueError from split logic
 
         with pytest.raises(ValueError):
-            _parse_hh_mm("06:00:00")  # extra segment → ValueError on too many parts
+            parse_hh_mm("06:00:00")  # extra segment → ValueError on too many parts
+
+    @pytest.mark.parametrize("text", ["24:00", "12:60", "99:99", "7:00", "7am", ""])
+    def test_only_a_two_digit_time_of_day_is_accepted(self, text: str) -> None:
+        # 25:00 used to be written into the launchd job, which then never
+        # fired at the time the user thought they had set.
+        with pytest.raises(ValueError):
+            parse_hh_mm(text)
 
 
 # ---------------------------------------------------------------------------

@@ -19,13 +19,18 @@ from typing import Any
 
 import pandas as pd
 
-from ..config import ScheduleConfig
+from ..config import ScheduleConfig, parse_user_settings
 from ..error_text import brief_error
 from ..paths import resolve_results_dir
 from ..run_lock import PipelineBusy, pipeline_lock
 from .auth import build_api_client
 from .gap_detector import compute_backfill_window, derive_coverage_dates
-from .state import append_run_history, upsert_schedule_state, write_today_success_marker
+from .state import (
+    append_run_history,
+    azure_state_enabled,
+    upsert_schedule_state,
+    write_today_success_marker,
+)
 from .time_semantics import get_scheduler_now
 
 logger = logging.getLogger(__name__)
@@ -124,7 +129,7 @@ def azure_state_configured(creds: dict[str, Any]) -> bool:
     problem worth downgrading a run for; without this distinction every
     successful CSV-only run would alert.
     """
-    return bool((creds.get("azure_sql") or {}).get("server"))
+    return azure_state_enabled(creds)
 
 
 def apply_azure_state_outcome(
@@ -149,12 +154,15 @@ def apply_azure_state_outcome(
 
 
 def _azure_publish_allowed(creds: dict[str, Any], schedule_cfg: ScheduleConfig) -> bool:
-    user = creds.get("user") or {}
-    enable_azure = bool(user.get("enable_azure_sql", False))
-    dry_run = bool(user.get("dry_run", True))
+    """
+    True only when all four gates are open. Each gate must be a real JSON
+    boolean: ``parse_user_settings`` raises on anything else, so the string
+    ``"false"`` can never open one.
+    """
+    user = parse_user_settings(creds)
     return (
-        enable_azure
-        and not dry_run
+        user.enable_azure_sql
+        and not user.dry_run
         and schedule_cfg.publish_to_azure
         and schedule_cfg.allow_azure_publish
     )
@@ -373,12 +381,11 @@ def _back_up(
         backup_dirs = resolve_backup_dirs(creds)
         if not backup_dirs:
             return None
-        user = creds.get("user", {}) or {}
         warning = run_backup(
             results_dir,
             backup_dirs,
             tiers=resolve_backup_retention(
-                creds, int(user.get("snapshot_retention_days", 14))
+                creds, parse_user_settings(creds).snapshot_retention_days
             ),
             extra_files=resolve_backup_extra_files(creds),
             status_cb=say,
@@ -688,14 +695,14 @@ def _run_pipeline_inner(
         from ..downloader_core import write_csv_outputs
 
         logger.info("Writing CSV outputs to %s...", results_dir)
-        user = creds.get("user", {}) or {}
+        user = parse_user_settings(creds)
         csvr = write_csv_outputs(
             df_co=df_co,
             results_csv_dir=results_dir,
             status_cb=_say,
-            snapshot_retention=int(user.get("snapshot_retention_days", 14)),
-            compress_snapshots=bool(user.get("compress_snapshots", True)),
-            archive_months=int(user.get("canonical_archive_months", 12)),
+            snapshot_retention=user.snapshot_retention_days,
+            compress_snapshots=user.compress_snapshots,
+            archive_months=user.canonical_archive_months,
         )
         logger.info("CSV result: %s", csvr.message)
 
@@ -759,7 +766,7 @@ def _run_pipeline_inner(
                         csvr.df_canonical,
                         df_co,
                         results_csv_dir=results_dir,
-                        archive_months=int(user.get("canonical_archive_months", 12)),
+                        archive_months=user.canonical_archive_months,
                     )
                 )
                 if not prep.attempted:
@@ -805,10 +812,9 @@ def _run_pipeline_inner(
                 )
         else:
             gates = []
-            user = creds.get("user") or {}
-            if not user.get("enable_azure_sql"):
+            if not user.enable_azure_sql:
                 gates.append("user.enable_azure_sql=false")
-            if user.get("dry_run", True):
+            if user.dry_run:
                 gates.append("user.dry_run=true")
             if not schedule_cfg.publish_to_azure:
                 gates.append("schedule.publish_to_azure=false")

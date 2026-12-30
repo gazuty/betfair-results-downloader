@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ...config import ScheduleConfig
+from ...config import ScheduleConfig, parse_hh_mm
 
 LABEL = "com.betfair.results.scheduler"
 AGENTS_DIR = Path.home() / "Library" / "LaunchAgents"
@@ -179,14 +179,6 @@ def _openssl_guard_line(job: str, plist_path: Path, install_action: str) -> str 
     return f"{job} job: {lib_dir}"
 
 
-def _parse_hh_mm(time_str: str) -> tuple[int, int]:
-    """Parse 'HH:MM' into (hour, minute). Raises ValueError on bad input."""
-    parts = time_str.strip().split(":")
-    if len(parts) != 2:
-        raise ValueError(f"Expected HH:MM, got: {time_str!r}")
-    return int(parts[0]), int(parts[1])
-
-
 def _build_calendar_intervals(schedule_cfg: ScheduleConfig) -> list[dict[str, int]]:
     """
     Build a list of ``StartCalendarInterval`` dicts from the schedule config.
@@ -203,7 +195,7 @@ def _build_calendar_intervals(schedule_cfg: ScheduleConfig) -> list[dict[str, in
         if key in seen:
             continue
         seen.add(key)
-        h, m = _parse_hh_mm(key)
+        h, m = parse_hh_mm(key)
         intervals.append({"Hour": h, "Minute": m})
     return intervals
 

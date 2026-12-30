@@ -12,8 +12,11 @@ from betfair_results_downloader.scheduler.runner import (
     azure_state_configured,
 )
 
-CONFIGURED = {"azure_sql": {"server": "x.database.windows.net"}}
+SERVER = {"server": "x.database.windows.net"}
+CONFIGURED = {"user": {"enable_azure_sql": True}, "azure_sql": SERVER}
 CSV_ONLY = {"azure_sql": {}}
+# The README example copied as is: a server named, Azure left switched off.
+SWITCHED_OFF = {"user": {"enable_azure_sql": False}, "azure_sql": SERVER}
 
 
 def _success() -> RunResult:
@@ -43,6 +46,37 @@ def test_configured_azure_that_succeeds_is_untouched() -> None:
 
     assert result.status == "success"
     assert result.errors == []
+
+
+def test_a_named_server_with_azure_switched_off_is_csv_only() -> None:
+    """
+    ``azure_sql.server`` alone used to count as configured, so a setup with
+    Azure off read and wrote the checkpoint table and alerted on every run
+    that could not reach it.
+    """
+    assert azure_state_configured(SWITCHED_OFF) is False
+    assert azure_state_configured({"azure_sql": SERVER}) is False
+
+    result = apply_azure_state_outcome(_success(), SWITCHED_OFF, state_written=False)
+
+    assert result.status == "success"
+    assert result.errors == []
+
+
+def test_azure_switched_off_opens_no_connection(monkeypatch) -> None:
+    import sys
+    from unittest.mock import MagicMock
+
+    from betfair_results_downloader.scheduler import state
+
+    fake_pyodbc = MagicMock()
+    monkeypatch.setitem(sys.modules, "pyodbc", fake_pyodbc)
+
+    assert state._open_azure_connection(SWITCHED_OFF) is None
+    assert (
+        state.read_schedule_state({**SWITCHED_OFF, "user": {"db_user_id": "u"}}) is None
+    )
+    fake_pyodbc.connect.assert_not_called()
 
 
 def test_missing_azure_section_entirely() -> None:

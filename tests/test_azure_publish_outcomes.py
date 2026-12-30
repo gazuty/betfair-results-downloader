@@ -12,7 +12,7 @@ import betfair_results_downloader.azure_publish as azure_publish
 from betfair_results_downloader.azure_publish import publish_to_azure_sql
 
 CREDS = {
-    "user": {"user_id": "TestUser", "db_user_id": "TestUser"},
+    "user": {"user_id": "TestUser", "db_user_id": "TestUser", "enable_azure_sql": True},
     "azure_sql": {
         "server": "srv.database.windows.net",
         "database": "DB",
