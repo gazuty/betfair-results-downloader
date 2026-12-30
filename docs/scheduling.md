@@ -25,6 +25,8 @@
 
    ```bash
    python -m betfair_results_downloader schedule install
+   python -m betfair_results_downloader schedule install-retry      # optional: hourly retry after a failed run
+   python -m betfair_results_downloader schedule install-racecard   # optional: hourly racing-name capture
    python -m betfair_results_downloader schedule status
    ```
 
@@ -40,19 +42,19 @@
 
 Scheduled times (`schedule.primary_time`, `schedule.retry_times`) are written into the launchd job and fire in the Mac's own system timezone; `schedule.timezone` is used for deciding which local calendar day a run covers, not for when the job fires. Set the Mac's timezone and `schedule.timezone` to the same zone.
 
-Scheduled runs now track both:
+Scheduled runs track:
 - *UTC coverage date* for interoperability and auditability
 - *scheduler-local coverage date* using `schedule.timezone`
 - *latest confirmed settled timestamp* for intraday incremental checkpointing
 
-For `Australia/Sydney`, this means all four scheduled runs can perform real download attempts on the same local day. The scheduler no longer suppresses later runs just because an earlier run succeeded.
+For `Australia/Sydney`, this means all four scheduled runs can perform real download attempts on the same local day.
 
 State and logs therefore expose both day-level and timestamp-level perspectives:
 - Azure ScheduleState stores `LastCoveredDateUtc`, `LastCoveredDateLocal`, `LastCoveredTimezone`, and `LastConfirmedSettledAtUtc`
 - local marker files still store both `last_success_local_YYYY-MM-DD.marker` and `last_success_utc_YYYY-MM-DD.marker` for audit visibility
 - `run_history.jsonl` records `today_local`, `today_utc`, `schedule_timezone`, `from_dt_utc`, `to_dt_utc`, and `last_confirmed_settled_at_utc`
 
-For existing Azure deployments, run the schema upgrade before enabling this build against production:
+For an existing Azure `ScheduleState` table, run the schema upgrade if the table was created by an earlier version:
 
 ```bash
 python scripts/azure_upgrade_schedulestate.py
@@ -78,11 +80,11 @@ another platform is ever needed.
 
 ### macOS (launchd)
 
-- **Plist location:** `~/Library/LaunchAgents/com.betfair.results.scheduler.plist`
+- **Plist location:** `~/Library/LaunchAgents/com.betfair.results.scheduler.plist`, with `com.betfair.results.retry.plist` and `com.betfair.results.racecard.plist` beside it when those jobs are installed
 - **Loaded agent:** `launchctl list | grep com.betfair.results`
-- **Logs:** `outputs/launchd.out.log` and `outputs/launchd.err.log` (relative to repo root)
+- **Logs:** `launchd.out.log` and `launchd.err.log`, `racecard.*.log` and `retry.*.log`, in `outputs/` under the repo root or in `schedule.log_dir` when set
 - **On sleep/wake:** launchd will run missed jobs when the machine wakes. Later runs are not suppressed by the local success marker, so each wake-triggered scheduled invocation can still perform an incremental catch-up download.
-- **Re-install after credential change:** run `schedule uninstall && schedule install` to pick up updated credentials.
+- **When to re-install:** after changing `primary_time`, `retry_times` or `log_dir`, or after moving the repo or its Python environment. Run `schedule install` again (it replaces the loaded job), then `schedule install-retry` if you use it. After a `log_dir`, repo or Python change also run `schedule install-racecard` if you use it. Other changes to `credentials.json` are picked up by the next run.
 
 ## Gap Detection Logic
 
@@ -94,25 +96,11 @@ The incremental window is computed in three steps:
 
 In all cases the checkpoint is pulled back by `min_overlap_hours` for safety re-download, then capped at `max_backfill_days` before the current time. This overlap is intended to protect against late-arriving or boundary-timestamp records while remaining safe under CSV dedupe.
 
-## History
-
-Automated daily downloads with gap detection, multi-window retry, and a macOS installer shipped across the phased PRs below; the rollout is complete. The table is kept as a map from feature to commit.
-
-| Phase | PR | Status | Delivers |
-|---|---|---|---|
-| 1.1 | ✅ shipped | `ae53e3e` | Cert-based non-interactive auth (`scheduler/auth.py`), chunked date-range download (`fetch_cleared_orders_df_range`), CLI entry point (`auth-test` implemented), `pyproject.toml` dependency fixes |
-| 1.1b | ✅ shipped | `eb928ee` | Documentation overhaul for Phase 1.1 features |
-| 1.2 | ✅ shipped | `b65e636` | `schedule` config block, `ScheduleConfig` dataclass, schedule validation in `secrets.py`, `credentials.template.json` updated |
-| 2.1 | ✅ shipped | `e744cb5` | `dbo.ScheduleState` DDL script, `scheduler/state.py` (read, upsert, JSONL history, marker files) |
-| 2.2 | ✅ shipped | `7741d3a` | Gap detection (`scheduler/gap_detector.py`), headless `runner.py`, `run` and `backfill` CLI subcommands |
-| 3.1 | ✅ shipped | `7e1d368` | macOS launchd installer, `schedule install/uninstall/status/logs` subcommands, platform dispatch in `installers/__init__.py` |
-| 3.2 | ⛔ removed | `41afba9` | Windows Task Scheduler, Linux systemd --user and cron backends — never run, removed as dead code |
-
-The design in summary:
+## Design summary
 
 - **Source of truth for the incremental checkpoint:** `dbo.ScheduleState.LastConfirmedSettledAtUtc` + canonical CSV fallback
-- **Retry pattern:** primary run at user-configured time (default `06:00`) with additional windows at `09:00`, `19:00`, `23:00`; every window performs a real incremental download from the timestamp checkpoint (day-level skip suppression was retired with the intraday checkpoint redesign)
+- **Retry pattern:** primary run at user-configured time (default `06:00`) with additional windows at `09:00`, `19:00`, `23:00`; every window performs a real incremental download from the timestamp checkpoint
 - **Safety:** four-gate Azure publish model (`enable_azure_sql` + `dry_run=false` + `schedule.publish_to_azure` + `schedule.allow_azure_publish`)
 - **Auth:** cert-based only, verified via `auth-test`
-- **Concurrency:** one scheduler machine owns the working set. (The old two-machine claim rested on both machines rewriting the same OneDrive canonical with `betId` dedupe; since the working set moved to local disk, a second machine would hold a divergent canonical. If a second machine must run, give it its own `results_csv_dir` **and its own `backup_dir`** — the backup copier assumes a single writer per backup directory.)
+- **Concurrency:** run the scheduler on one machine. If a second machine must run, give it its own `results_csv_dir` and its own backup folders, because each backup folder expects a single writer.
 - **Backfill:** `python -m betfair_results_downloader backfill --from YYYY-MM-DD --to YYYY-MM-DD` for manual catch-up

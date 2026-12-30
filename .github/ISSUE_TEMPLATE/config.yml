@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/gazuty/betfair-results-downloader/security/advisories/new
+    about: Report vulnerabilities privately, never in a public issue.
+  - name: Setup and troubleshooting
+    url: https://github.com/gazuty/betfair-results-downloader/blob/main/docs/troubleshooting.md
+    about: Common errors and their fixes.

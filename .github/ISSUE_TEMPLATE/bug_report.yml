@@ -1,0 +1,46 @@
+name: Bug report
+description: Something the tool did wrong, or failed to do.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Redact before you paste: remove usernames, app keys, session tokens,
+        account ids, market ids and amounts. Never attach `credentials.json`
+        or your result files.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `pip show betfair-results-downloader`, or the commit you are on.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Python and macOS versions
+      placeholder: Python 3.14.3, macOS 27.2
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The exact command you ran, or "scheduled run".
+      placeholder: betfair-results run --dry-run
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the exit code and the relevant, redacted lines of output or of the scheduler log.
+      render: text
+    validations:
+      required: true

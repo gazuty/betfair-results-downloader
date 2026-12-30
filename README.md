@@ -40,7 +40,7 @@ pip install -e .
 
 Then:
 
-1. **Credentials.** Copy `secrets/credentials.template.json` to `secrets/credentials.json` and fill in your Betfair username, password, app key and a folder for the results (`paths.results_csv_dir`). See [Credentials file](docs/setup.md#credentials-file).
+1. **Credentials.** Copy `secrets/credentials.template.json` to `secrets/credentials.json` and fill in your Betfair username, password, app key, the folder that will hold your certificate (`betfair.certs_dir`) and a folder for the results (`paths.results_csv_dir`). See [Credentials file](docs/setup.md#credentials-file).
 2. **Certificate.** Enrol a Betfair client certificate and check the login works with `betfair-results auth-test`. See [Betfair Certificate Enrollment](docs/setup.md#betfair-certificate-enrollment).
 3. **First download.** `betfair-results run` downloads your settled bets and writes `cleared_orders_cleaned.csv` to the results folder. The first run reaches back up to `schedule.max_backfill_days` (90 by default).
 4. **Keep it current** *(optional)*. `betfair-results schedule install` adds the daily launchd job. See [Scheduling](docs/scheduling.md).

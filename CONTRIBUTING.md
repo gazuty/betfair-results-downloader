@@ -84,3 +84,7 @@ line endings or altering git autocrlf settings for this project.
 - Rename the `[Unreleased]` section in `CHANGELOG.md` to the version (add a fresh empty `[Unreleased]`)
 - Run `make check`
 - `git tag -a vX.Y.Z -m "..."` and `git push --follow-tags`
+
+## Conduct and reporting
+
+Taking part means following the [Code of Conduct](CODE_OF_CONDUCT.md). Bugs and feature requests go through the issue templates; security problems go through the private process in [SECURITY.md](SECURITY.md).

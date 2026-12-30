@@ -89,8 +89,8 @@ jobs:
         run: pytest -q --cov=betfair_results_downloader --cov-report=term
 
   # The matrix above installs from pyproject.toml ranges, so it never touches
-  # requirements.lock.txt. This job installs exactly as the README's pinned
-  # install does and runs the lock tests in that environment, which is the
+  # requirements.lock.txt. This job installs exactly as the pinned install in
+  # docs/setup.md does and runs the lock tests in that environment, which is the
   # only place the dependency-closure test can run rather than skip. It also
   # checks every pin against the vulnerability advisories.
   lock:

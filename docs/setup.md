@@ -4,9 +4,10 @@
 
 - **Python 3.10+**
 - **A Betfair account** with the Exchange API activated and an **app key** registered ([Betfair Developer Program](https://developer.betfair.com/))
+- **Two-factor authentication enabled** on your Betfair account: Betfair requires it before you can upload the client certificate every download uses
+- *(For scheduled runs)* **macOS**
 - *(Optional)* **Azure SQL database** if you want to publish market-level results
 - *(Optional, for Azure)* **ODBC Driver 18 for SQL Server** installed on the machine running the publish step
-- *(Optional, for scheduled mode)* **Two-factor authentication enabled** on your Betfair account — required to enroll the client certificate used by non-interactive login
 
 ## Install
 
@@ -51,7 +52,8 @@ The resolver handles `~` expansion and relative paths. See [`secrets.py`](../src
   "betfair": {
     "username": "your-betfair-username",
     "password": "your-betfair-password",
-    "app_key": "your-betfair-app-key"
+    "app_key": "your-betfair-app-key",
+    "certs_dir": "~/.betfair/certs"
   },
   "user": {
     "user_id": "YourName",
@@ -64,7 +66,7 @@ The resolver handles `~` expansion and relative paths. See [`secrets.py`](../src
 }
 ```
 
-See [Configuration Reference](configuration.md#configuration-reference) for the full schema including Azure SQL and the new `betfair.certs_dir` field for cert login.
+See [Configuration Reference](configuration.md#configuration-reference) for the full schema including Azure SQL and the `betfair.certs_dir` field for cert login.
 
 ---
 
@@ -187,6 +189,5 @@ Exit code `0` means everything works. Any non-zero exit prints an actionable err
 | `betfair.certs_dir does not exist or is not a directory` | Path typo or wrong machine | Check the path resolves with `ls "$certs_dir"` |
 | `Cert pair incomplete in <dir>. Missing: client-2048.key` | Key file got renamed, deleted, or never generated | Re-run the `openssl` command, or confirm the filename is exactly `client-2048.key` |
 | `APIError: INVALID_USERNAME_OR_PASSWORD` | Wrong Betfair credentials, OR cert not yet enrolled on the account | Double-check username/password; re-verify the `.crt` upload in Betfair account settings |
-| `APIError: CERT_AUTH_REQUIRED` | Account has cert login required but `auth-test` received only username/password | Confirm `certs_dir` is set in `credentials.json` and points at the directory containing both files |
-| `FileNotFoundError: /certs` | `certs_dir` is unset and the library is falling back to its `/certs` default | Add `certs_dir` to the `betfair` block in `credentials.json` |
+| `Betfair cert login requires betfair.certs_dir in credentials.json` | `certs_dir` is unset | Add `certs_dir` to the `betfair` block in `credentials.json` |
 | 2FA prompt during upload step | Expected | Complete the 2FA challenge — Betfair requires it for every cert upload |

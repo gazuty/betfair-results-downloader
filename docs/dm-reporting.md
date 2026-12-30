@@ -1,10 +1,8 @@
 # DM Reporting
 
-This feature adds a repo-native reporting path for rendering the daily DM
-report. `dm-report` prints the report so that any agent or scheduler you
-choose can deliver it; `dm-report --post-slack` offers direct delivery as well. See
-[Direct Slack delivery](#direct-slack-delivery) for why, and for the trade-off
-that change makes against the design intent below.
+`dm-report` renders the daily DM report. It prints the report so that any agent or scheduler you
+choose can deliver it; `dm-report --post-slack` delivers it to Slack itself. See
+[Direct Slack delivery](#direct-slack-delivery).
 
 ## Design intent
 
@@ -26,8 +24,9 @@ storing chat-delivery logic in the core pipeline.
 
 That separation still holds for the pipeline itself: `downloader_core` and
 `scheduler/runner` contain no delivery logic, and plain `dm-report` still
-only prints to stdout. Delivery is opt-in, confined to `slack_notify.py`,
-and reached only via the `--post-slack` flag described below.
+only prints to stdout. Posting the report is opt-in, through the
+`--post-slack` flag described below. (`run` and `retry` post their own
+failure alerts by default; `--no-post-slack` turns those off.)
 
 ## Reporting windows
 
@@ -375,7 +374,7 @@ Use this command as the data/report-generation layer, then have your preferred a
 
 **Downloader cadence** should be owned by the operating-system scheduler, not by the messaging/reporting layer.
 
-Current recommended downloader cadence on macOS launchd:
+The default schedule runs at 06:00, 09:00, 19:00 and 23:00. If you want a report at 06:00, set `schedule.primary_time` to `05:30` so the download finishes first:
 
 - `05:30` Australia/Sydney
 - `09:00` Australia/Sydney
@@ -387,7 +386,7 @@ Current recommended downloader cadence on macOS launchd:
 - `06:00` Australia/Sydney
 - `19:35` Australia/Sydney
 
-Downloader scheduler semantics are now explicitly dual-tracked:
+How the scheduled runs behave:
 
 - trigger times fire in the Mac's system timezone, which should be the same zone as `schedule.timezone`
 - all four scheduled runs perform timestamp-based incremental download attempts
@@ -442,17 +441,7 @@ Those tests verify:
 `dm-report --post-slack` posts the rendered report to Slack directly, so a
 plain launchd job can deliver it with no agent involved.
 
-### Why this exists
-
-Delivering via an agent turn cost roughly 43k tokens per run to execute one
-fixed command and forward its stdout verbatim -- the cron payload itself said
-"Do not add commentary -- just deliver the report text". No judgment was
-required anywhere in it, and the agent added a failure mode of its own: on
-2026-08-29 a run failed at Slack delivery rather than at the data.
-
-This is a deliberate trade against the separation described above. The
-judgment is that for a fixed command with no decisions in it, an LLM in the
-delivery path costs more reliability than it buys.
+A plain scheduled job is enough to deliver a fixed report, so no agent is needed.
 
 ### Configuration
 
@@ -470,11 +459,8 @@ section in credentials.json:
 `channel` may be a channel ID or a user ID; a user ID opens a DM. Create the
 file with mode `600`.
 
-The local file takes precedence deliberately. It lives on local disk rather
-than in OneDrive, so failures are still announced when credentials.json is
-itself the unreadable file -- the failure seen on 2026-08-30, when OneDrive
-evicted it and the run died with
-`OSError: [Errno 11] Resource deadlock avoided`.
+The local file takes precedence because it is on local disk, so a failure can
+still be announced when credentials.json is itself the unreadable file.
 
 ### Failure reporting
 

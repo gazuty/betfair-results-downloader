@@ -1,6 +1,6 @@
 # CLI Reference
 
-As of **0.5.0**, the package exposes a CLI entry point:
+The package has a command-line entry point:
 
 ```bash
 python -m betfair_results_downloader <command> [options]
@@ -14,21 +14,17 @@ betfair-results <command> [options]
 
 ## `auth-test`
 
-**Status:** ✅ Implemented
-
 Verifies that cert-based non-interactive Betfair login works with your current `credentials.json`. Loads credentials via the standard resolver, attempts `client.login()` using the cert pair at `betfair.certs_dir`, and reports the outcome with all secrets masked.
 
 ```bash
 python -m betfair_results_downloader auth-test
 ```
 
-Exit codes: `0` success · `1` auth/runtime failure · `2` config/file-missing failure.
+Exit codes: `0` success · `1` login failed, or `certs_dir` or a certificate file is missing · `2` `credentials.json` is missing or unreadable.
 
 See [Betfair Certificate Enrollment — Step 4](setup.md#step-4--verify-with-auth-test) for example output and troubleshooting.
 
 ## `run`
-
-**Status:** ✅ Implemented
 
 Runs one scheduled incremental download.
 
@@ -48,16 +44,17 @@ python -m betfair_results_downloader run
 8. Reads per-market commission via `listClearedOrders` (grouped by market) for the run's window, plus a re-query of every market ever seen pending whose figure is not yet final, and updates `<results_csv_dir>/.cache/market_commission.csv` — this is what lets `dm-report` show commission and net alongside gross (see [Enrichment cache](outputs.md#enrichment-cache-results_csv_dircache) and `docs/dm-reporting.md`). Non-fatal: a failure is announced as a warning and the run continues, with the report showing that window's markets as commission unknown until a later run re-reads them (recent markets missing from the store are re-read by id on every run).
 9. Captures the forward racecard (see [`racecard`](#racecard)) so racing markets settling before the next run keep their full names. Non-fatal: a failure is announced as a warning.
 10. Rebuilds the results feed (`market_results.csv` and its meta, see [Outputs](outputs.md#outputs)) from the files the steps above left on disk. Non-fatal: on failure, or when this run's settlement-status check failed, the previous feed is kept and the run carries a warning.
-11. Optionally publishes to Azure SQL (see [Azure Publish Safety Gates — Scheduled Mode](azure.md#azure-publish-safety-gates--scheduled-mode)). A failed publish records the run as `partial`, never as published.
-12. On success: upserts `dbo.ScheduleState` with both UTC and scheduler-local coverage dates plus the latest confirmed settled timestamp (monotonic — an empty download keeps the previous checkpoint), writes audit markers, appends to `run_history.jsonl`. Failed runs are also recorded in `run_history.jsonl`.
+11. Backs up to every configured target (see [Backups](outputs.md#backups)). Skipped when the download returned no rows. Non-fatal: a failure is a warning.
+12. Optionally publishes to Azure SQL (see [Azure Publish Safety Gates — Scheduled Mode](azure.md#azure-publish-safety-gates--scheduled-mode)). A failed publish records the run as `partial`, never as published.
+13. On success: upserts `dbo.ScheduleState` with both UTC and scheduler-local coverage dates plus the latest confirmed settled timestamp (monotonic — an empty download keeps the previous checkpoint), writes audit markers, appends to `run_history.jsonl`. Failed runs are also recorded in `run_history.jsonl`.
+
+`run` posts to Slack when it fails, is partial, succeeds with a warning, or recovers after failures. `--no-post-slack` turns that off for this run. Slack settings: see [Direct Slack delivery](dm-reporting.md#direct-slack-delivery).
 
 Exit codes: `0` = success · `1` = failure · `2` = bad configuration.
 
 Output: structured log lines to stdout (human-readable, one-per-event format).
 
 ## `retry`
-
-**Status:** ✅ Implemented
 
 Runs the scheduled download again when the last attempt did not deliver, and does nothing otherwise. It backs an hourly job, so a failure at 19:00 is tried again at 20:00, 21:00 and so on, not left until the next scheduled run:
 
@@ -72,15 +69,13 @@ python -m betfair_results_downloader schedule install-retry   # on the hour, eve
 - **Unwritable history:** the six-in-a-row limit is counted from `run_history.jsonl`. Before it runs the pipeline a retry writes a "started" record to that file and flushes it to disk; if that fails (a full or read-only log directory) the retry does not run. Scheduled runs continue, and their alert says when an attempt could not be recorded.
 - **Overlap:** after a wake launchd can start a scheduled run and a retry together. Each does everything under the pipeline lock, from the disk check and the download window to the history record. A retry does not wait for the lock: if another command holds it the retry stands down, and once it does hold the lock it checks the history again before anything else. A scheduled run that waited behind a retry works out its window afterwards, so it picks up where the retry stopped instead of downloading the same window twice.
 - **Hours:** the job stays out of every hour that has a scheduled run, read from the installed scheduler job as well as the configuration. Reinstall it (`schedule install-retry`) after changing the scheduled times.
-- **Alerts:** each failed attempt posts one short alert saying which failure in a row it is and whether another retry follows; a success after failures posts one "recovered" message. Most hours the command exits at once without logging in to Betfair and posts nothing.
+- **Alerts:** each failed attempt posts one short alert saying which failure in a row it is and whether another retry follows; a success after failures posts one "recovered" message. Most hours the command exits at once without logging in to Betfair and posts nothing. `--no-post-slack` turns alerts off.
 
 Exit codes: `0` = nothing to do, or success · `1` = failure · `2` = bad configuration (not posted to Slack: the scheduled run announces that).
 
 ## `backfill`
 
-**Status:** ✅ Implemented
-
-Downloads an explicit date range. No skip-marker check; does not advance scheduler coverage state fields.
+Downloads an explicit date range. It does not write the Azure `ScheduleState` checkpoint. Without Azure the checkpoint is the newest settled date in the canonical CSV, so a backfill of recent days can move it.
 
 ```bash
 python -m betfair_results_downloader backfill --from YYYY-MM-DD --to YYYY-MM-DD
@@ -92,8 +87,6 @@ through to midnight). The dates are UTC days. Azure publish gates apply.
 Exit codes: `0` = success · `1` = failure, or a partial result such as CSV written but Azure publish failed · `2` = bad arguments or configuration.
 
 ## `backfill-commission`
-
-**Status:** ✅ Implemented
 
 One-off read of per-market commission for an explicit settled-date range. Reads `listClearedOrders` grouped by market for `[--from, --to]` and upserts the results into `<results_csv_dir>/.cache/market_commission.csv`. Downloads no bets, rewrites nothing else, and does not touch Azure.
 
@@ -107,8 +100,6 @@ Exit codes: `0` = success · `1` = failure · `2` = bad arguments or configurati
 
 ## `racecard`
 
-**Status:** ✅ Implemented
-
 Captures the full website name of every racing market starting in the next 30 hours ("Horse Racing / Morphettville (AUS) 14th Nov : R7 1200m Hcp") into `<results_csv_dir>/.cache/racecard.csv`. Betfair stops naming a racing market once it settles (in a live check `listMarketCatalogue` returned no settled racing market, even 2–6 hours after settlement), and `itemDescription` only gives "18:01 Morphettville" / "Win". So the names have to be taken before the race. Every `run` captures too. This command backs an hourly job that keeps names complete between the four daily runs:
 
 ```bash
@@ -118,9 +109,9 @@ python -m betfair_results_downloader schedule install-racecard   # hourly at :30
 
 A failure exits `1` and prints the reason. It does not post to Slack: each run captures as well and announces its own failure.
 
-## `backup`
+Exit codes: `0` = success · `1` = failure · `2` = bad configuration.
 
-**Status:** ✅ Implemented
+## `backup`
 
 Backs the working set up to every `paths.backup_dir` / `paths.backup_dirs` target now, or with `--verify` reads each target back and checks it. Every run backs up already; the command is for the first backup to a new target and for an occasional restore check. It makes no Betfair calls.
 
@@ -135,8 +126,6 @@ Exit codes: `0` = success · `1` = a target is incomplete or failed its check ·
 
 ## `seed-venues`
 
-**Status:** ✅ Implemented
-
 Teaches the venue store (`<results_csv_dir>/.cache/venue_tracks.csv`) which track, and so which country, each racing venue name means, from a CSV of website-style market names such as a Betfair "Betting P&L" download. Every racecard capture adds to the store, so this is for a first install or to fill in venues raced before the store existed: without it a venue stays country `Unknown` in the feed until the racecard next shows it. It makes no Betfair calls, never removes anything, and is safe to repeat. The next run's feed uses the result.
 
 ```bash
@@ -144,15 +133,15 @@ python -m betfair_results_downloader seed-venues --from-names "BettingPandL.csv"
 python -m betfair_results_downloader seed-venues --from-names names.csv --column Name
 ```
 
+`--column` names the column that holds the market names (default `Market`).
+
 Only racing names with an event date and a plain track or one tagged with a known country count ("Horse Racing / Ascot (AUS) 14th Nov : R7 1200m Hcp"); other sports, pool-bet events and tracks already marked `Unknown` are ignored.
 
 Exit codes: `0` = success · `1` = failure · `2` = bad configuration.
 
 ## `export-market-results`
 
-**Status:** ✅ Implemented
-
-Rebuilds the dashboard's results feed (`market_results.csv` and `market_results.meta.json`, see [Outputs](outputs.md#outputs)) from the files on disk. It makes no Betfair calls. Every run already does this, so the command is for a rebuild after a manual repair or on first install. Because it downloads nothing, it leaves the meta's `lastDownloadUtc` where the last run put it (`null` if no run has stamped the feed yet, in which case the dashboard waits for one): the dashboard judges the feed's age by that, so a rebuild cannot make a stopped downloader look fresh.
+Rebuilds the results feed read by a separate dashboard, which is not part of this repo (`market_results.csv` and `market_results.meta.json`, see [Outputs](outputs.md#outputs)) from the files on disk. It makes no Betfair calls. Every run already does this, so the command is for a rebuild after a manual repair or on first install. Because it downloads nothing, it leaves the meta's `lastDownloadUtc` where the last run put it (`null` if no run has stamped the feed yet, in which case the dashboard waits for one): the dashboard judges the feed's age by that, so a rebuild cannot make a stopped downloader look fresh.
 
 ```bash
 python -m betfair_results_downloader export-market-results
@@ -162,8 +151,6 @@ Exit codes: `0` = success · `1` = failure · `2` = bad configuration.
 
 ## `audit`
 
-**Status:** ✅ Implemented
-
 Reports missing settled-date gaps in the canonical CSV so you know exactly
 what to backfill.
 
@@ -172,7 +159,8 @@ python -m betfair_results_downloader audit [--window DAYS]
 ```
 
 Scans `cleared_orders_cleaned.csv` in the resolved results directory over the
-last `--window` days (default 90 — Betfair's maximum backfill) and prints the
+last `--window` days (default 90, the same as the default
+`schedule.max_backfill_days`) and prints the
 UTC calendar days on which no bet settled, with a ready-to-run `backfill`
 command for the first range. The scan starts at the start of the window, or at
 the first row if the data begins inside it, and ends at yesterday.
@@ -184,8 +172,6 @@ Exit codes: `0` = report produced, gaps or not · `1` = nothing to audit (no
 canonical CSV, or no readable settled date in it) · `2` = bad configuration.
 
 ## `dm-report`
-
-**Status:** ✅ Implemented
 
 Renders the daily DM report from the local results CSV. By default it only prints the final message body to stdout, for an external messenger to deliver. Pass `--post-slack` to have it post the report to Slack itself, so a plain launchd job can deliver it with no agent involved.
 
@@ -229,15 +215,15 @@ Behavior:
 - with `--csv PATH`, looks for the settlement status file at `<directory of PATH>/.cache/market_settlement_status.csv` and the commission store at `<directory of PATH>/.cache/market_commission.csv`; either being unreadable is logged and treated as absent
 - prints the exact report body intended for user-facing delivery
 
+Exit codes: `0` = success · `1` = the report could not be built, or the Slack post failed · `2` = bad `--at` value or configuration.
+
 See `docs/dm-reporting.md` for the design rationale, the recommended split between launchd downloader cadence and report cadence, and the expected semantics of the 6:00 am versus 7:35 pm report.
 
 ## `schedule`
 
-**Status:** ✅ Implemented
-
 Manages the platform scheduled job that runs `betfair-results run` automatically.
 
-For this deployment, the recommended production model is:
+The recommended set-up is:
 
 - use the OS scheduler (for example macOS launchd) for downloader cadence
 - use a launchd agent running `dm-report --post-slack` for user-facing DM report cadence (or have an agent of your choice run `dm-report` and deliver the text)
@@ -257,9 +243,11 @@ python -m betfair_results_downloader schedule uninstall-racecard
 python -m betfair_results_downloader schedule uninstall-retry
 ```
 
+`schedule logs` shows the end of `run_history.jsonl` and `launchd.err.log`; `--tail` is the number of lines from each (default 50).
+
 Each job is removed by its own action. `schedule uninstall` removes the main scheduler job only and names any other job still installed. The three uninstall actions do not read `credentials.json`, so a job can be switched off even when the configuration is broken, and each exits 1 if launchd still has the job loaded afterwards.
 
-`schedule status` also reports whether the racecard job (`com.betfair.results.racecard`) is installed and loaded.
+`schedule status` shows the configured and installed run times when the main job is installed (with a warning when they differ), whether the racecard (`com.betfair.results.racecard`) and retry (`com.betfair.results.retry`) jobs are installed and loaded, and which OpenSSL directory the scheduler and retry jobs use.
 
 **Optional install overrides:**
 
@@ -273,4 +261,4 @@ python -m betfair_results_downloader schedule install --time 07:00 --retries 10:
 
 The Python interpreter used is `sys.executable` (the one running the command), so run from your activated venv to ensure the correct interpreter is embedded in the scheduled job.
 
-Exit codes: `0` = success · `1` = failure.
+Exit codes: `0` = success · `1` = failure (including an unsupported platform) · `2` = bad arguments or configuration (the uninstall actions do not read the configuration).
