@@ -12,8 +12,9 @@
 6. Check per-market settlement status and read per-market commission. A failure in either is a warning.
 7. Capture the forward racecard. A failure is a warning.
 8. Rebuild the results feed. On failure the previous feed is kept.
-9. Optionally publish to Azure SQL. A failed publish records the run as `partial`.
-10. On success, update the schedule state, write audit markers and append to `run_history.jsonl`. Failed runs are recorded there too.
+9. Back up to every configured target. A failure is a warning.
+10. Optionally publish to Azure SQL. A failed publish records the run as `partial`.
+11. On success, update the schedule state, write audit markers and append to `run_history.jsonl`. Failed runs are recorded there too.
 
 ## Features
 
@@ -26,7 +27,7 @@
 - **Settlement status gating** — per-market `listMarketBook` status recorded on every run; partially settled outrights are held out of the report until Betfair closes the market
 - **Per-market commission tracking** — `listClearedOrders` grouped by market read on every run and backfillable with `backfill-commission`; commission is charged per market, not per bet, so this is the only source for the net figures in the report
 - **Non-interactive cert authentication** — `betfairlightweight` cert-based login for headless use
-- **CLI entry point** — `python -m betfair_results_downloader` with `auth-test` subcommand
+- **CLI entry point** — `betfair-results`, or `python -m betfair_results_downloader`
 - **Chunked date-range download** — automatic splitting into safe Betfair settledDateRange windows
 - **Scheduled automatic daily downloads** — gap detection, multi-window retry, macOS launchd installer
 

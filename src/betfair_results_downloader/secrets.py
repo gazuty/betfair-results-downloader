@@ -352,10 +352,7 @@ def validate_credentials(creds: dict[str, Any]) -> CredentialValidation:
                 f"paths.results_csv_dir must be a string, got {type(rdir).__name__}"
             )
         elif not (rdir or "").strip():
-            errors.append(
-                "Missing paths.results_csv_dir (required; the "
-                "OneDrive-guessing fallback was removed)"
-            )
+            errors.append("Missing paths.results_csv_dir (required)")
         bdir = paths_cfg.get("backup_dir")
         if bdir is not None and not isinstance(bdir, str):
             errors.append(

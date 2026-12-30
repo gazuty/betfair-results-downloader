@@ -1,6 +1,6 @@
 # Configuration Reference
 
-Full annotated `credentials.json` schema. Fields marked **required** are mandatory for the feature they belong to; fields marked were added for cert login.
+Full annotated `credentials.json` schema. Fields marked **required** are mandatory for the feature they belong to.
 
 ## `betfair` (required)
 
@@ -9,32 +9,29 @@ Full annotated `credentials.json` schema. Fields marked **required** are mandato
 | `username` | string | — | ✅ | Betfair Exchange account username |
 | `password` | string | — | ✅ | Betfair Exchange account password |
 | `app_key` | string | — | ✅ | Registered Betfair app key |
-| `certs_dir` | string | `""` | Only for `auth-test` / scheduled mode | Path (`~` is expanded) to a directory containing `client-2048.crt` and `client-2048.key` |
+| `certs_dir` | string | `""` | For every command that logs in to Betfair (`auth-test`, `run`, `retry`, `backfill`, `backfill-commission`, `racecard`) | Path (`~` is expanded) to a directory containing `client-2048.crt` and `client-2048.key` |
 
-## `user` (required)
+## `user`
 
 | Field | Type | Default | Required | Notes |
 |---|---|---|---|---|
-| `user_id` | string | `"YourUserName"` | ✅ | Display name used in logs |
+| `user_id` | string | `""` | Optional | Only used as the key of the Azure `ScheduleState` checkpoint row when `db_user_id` is empty |
 | `db_user_id` | string | `""` | Only if publishing to Azure | UserID key for the `MarketResults` table. Publishing is refused without it; `user_id` is not used in its place |
-| `enable_azure_sql` | bool | `false` | ✅ | Master toggle for Azure publishing |
-| `dry_run` | bool | `true` | ✅ | Second safety gate — must be `false` to actually write to DB |
+| `enable_azure_sql` | bool | `false` | Optional | Master toggle for Azure publishing |
+| `dry_run` | bool | `true` | Optional | Second safety gate — must be `false` to actually write to DB |
 | `snapshot_retention_days` | integer | `14` | Optional | Number of dated snapshot files to keep; older snapshots are deleted after each run. Set to `0` to disable pruning |
 | `compress_snapshots` | bool | `true` | Optional | Write dated snapshots as gzip (`.csv.gz`, ~18× smaller). The canonical CSV is always uncompressed. Backups copy compressed snapshots only, so leave this on if you set a backup folder |
 | `canonical_archive_months` | integer | `12` | Optional | Rows settled longer ago than this move from the canonical CSV into yearly `cleared_orders_archive_YYYY.csv.gz` files after each run. Set to `0` to disable archival |
 
-> **Note:** downloads always fetch *all* settled orders on the account; sport
-> filtering happens only at Azure-publish time, which is fixed in code to
-> Horse Racing (7) and Greyhound Racing (4339). The former
-> `days` / `include_horses` / `include_greyhounds` fields were GUI-era
-> settings with no remaining effect and have been removed (they are ignored
-> if still present in an old credentials file).
+> **Note:** downloads fetch all settled orders on the account. Only Azure
+> publishing filters by sport, fixed in code to Horse Racing (7) and Greyhound
+> Racing (4339).
 
 ## `paths` (required)
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `results_csv_dir` | string | **Required** | Path to where canonical and snapshot CSVs are written (`~` is expanded). Use a **local, non-cloud-synced** directory such as `~/BetfairData` — cloud sync eviction corrupted reads of the canonical twice. When empty, the run fails loudly; the old OneDrive-guessing fallback was removed. |
+| `results_csv_dir` | string | **Required** | Path to where canonical and snapshot CSVs are written (`~` is expanded). Use a **local, non-cloud-synced** directory such as `~/BetfairData` — a cloud sync client can evict the files, and reads then fail. When empty, every download command stops with exit 2. |
 | `backup_dir` | string | Optional | One-way disaster-recovery copy target (e.g. a cloud-synced folder). At the end of each successful run it receives the compressed snapshots, the yearly archives, a dated bundle of the stores and a manifest (see [Backups](outputs.md#backups)). Backup failures warn (to Slack) but never fail the run. A run never reads anything back from it. |
 | `backup_dirs` | list of strings | Optional | Further copy targets, each treated like `backup_dir`. Two folders synced by two different services are two independent copies; one failing does not stop the other. |
 | `backup_extra_files` | list of strings | Optional | Files outside `results_csv_dir` to carry in the state bundle (a spreadsheet or master file another tool keeps, the run history). A listed file that is missing is reported as a ⚠️ warning; the rest is still backed up. |
@@ -49,13 +46,13 @@ The timezone, limits and flags in this block are read by every `run` and `backfi
 | `enabled` | bool | `false` | Set `true` once the certificate is in place, so a missing certificate file is reported before a run starts. It does not start or stop scheduled runs; `betfair-results schedule install` and `uninstall` do that |
 | `timezone` | string | `"Australia/Sydney"` | IANA timezone for scheduler-local day semantics: it decides which local calendar day a run covers, not when the job fires (e.g. `"America/New_York"`) |
 | `primary_time` | string | `"06:00"` | Primary daily run time, `HH:MM` format (fires in the Mac's system timezone, not `timezone`; see [Scheduler timezone](scheduling.md#scheduler-timezone-and-coverage-semantics)) |
-| `retry_times` | string[] | `["09:00", "19:00", "23:00"]` | Additional daily windows if primary run was missed or failed |
+| `retry_times` | string[] | `["09:00", "19:00", "23:00"]` | Further daily run times. Each one is a full incremental run, whether or not the earlier ones succeeded. (Hourly retries after a failure are a separate job: `schedule install-retry`) |
 | `publish_to_azure` | bool | `true` | Whether the scheduler should attempt Azure SQL publishing |
 | `allow_azure_publish` | bool | `false` | Explicit second gate for scheduler Azure writes (see [Safety Gates](azure.md#azure-publish-safety-gates--scheduled-mode)) |
 | `max_backfill_days` | int | `90` | Maximum days to back-fill in a single run; 1 to 365 |
 | `chunk_days` | int | `30` | Betfair API window size in days; 1 to 90 |
 | `min_overlap_hours` | int | `2` | Hours to rewind before the last confirmed settled timestamp for safety overlap |
-| `log_dir` | string | `""` | Directory for `run_history.jsonl`, `last_success_local_*.marker`, and `last_success_utc_*.marker` files (defaults to `outputs/` when empty) |
+| `log_dir` | string | `""` | Directory for `run_history.jsonl`, `last_success_local_*.marker`, and `last_success_utc_*.marker` files (defaults to `outputs/` when empty), and the job logs (`launchd.*.log`, `racecard.*.log`, `retry.*.log`). Reinstall the jobs after changing it |
 
 ## `azure_sql` (required only if `user.enable_azure_sql = true`)
 
@@ -67,6 +64,22 @@ The timezone, limits and flags in this block are read by every `run` and `backfi
 | `password` | string | — | SQL auth password |
 | `driver` | string | `"ODBC Driver 18 for SQL Server"` | ODBC driver name as installed locally |
 | `port` | integer | `1433` | Optional |
+
+## `report` (optional)
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `breakouts` | list of objects | `[]` | Named subsets of bets shown on their own lines in `dm-report`. Each has a `name` (required) and at least one of `event_type_id` (whole number), `side` and `order_type` (text). See [Breakouts](dm-reporting.md#breakouts) |
+
+## `slack` (optional)
+
+Used for alerts and `dm-report --post-slack`. `~/.betfair/slack.json` takes the same fields, and a field set there wins over this section. Once that file holds a token, `enabled` here is ignored.
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `bot_token` | string | — | Slack bot token (`xoxb-...`) |
+| `channel` | string | — | Channel ID, or a user ID for a direct message |
+| `enabled` | bool | `true` | `false` turns posting off |
 
 ## Full example
 
@@ -100,6 +113,21 @@ The timezone, limits and flags in this block are read by every `run` and `backfi
     "username": "sqladmin",
     "password": "...",
     "driver": "ODBC Driver 18 for SQL Server"
+  },
+  "schedule": {
+    "enabled": false,
+    "timezone": "Australia/Sydney",
+    "primary_time": "06:00",
+    "retry_times": ["09:00", "19:00", "23:00"],
+    "publish_to_azure": true,
+    "allow_azure_publish": false,
+    "max_backfill_days": 90,
+    "chunk_days": 30,
+    "min_overlap_hours": 2,
+    "log_dir": ""
+  },
+  "report": {
+    "breakouts": []
   }
 }
 ```

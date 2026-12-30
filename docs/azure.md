@@ -27,24 +27,9 @@ Other sports are downloaded and written to CSV but excluded from Azure uploads.
 - Sync key: `(UserID, MarketID)`
 - Inserts new rows; updates changed rows; **never deletes**
 - DB-only rows (present in Azure but not in the current dataset) are left untouched
-- A filtered unique index is enforced per user to prevent duplicates
+- The tool does not create an index. Add a unique index on `(UserID, MarketID)` yourself so the database also refuses duplicates
 
-## Azure recovery tools
-
-Removed. `azure_remediation.py` held user-scoped recovery helpers — duplicate
-audit, scoped backup, UserID normalisation, dedupe and row deletion — but
-nothing imported it, there was no CLI surface, and the wrapper scripts that
-once called it had already been deleted.
-
-This README previously described it as "fully covered by tests". It was
-covered at roughly 3%: two tests, both on `get_scoped_user_id`, against a
-module containing uncommitted `DELETE` statements aimed at production. That
-sentence was exactly what you would have relied on before running one of
-them.
-
-The module is recoverable from git history if the tooling is ever wanted
-again — preferably behind a CLI subcommand, and sharing `azure_publish`'s
-UserID predicate rather than its own.
+The tool does not create `dbo.MarketResults` either. Create it first, with columns `UserID`, `MarketID`, `Profit` and `Notes`.
 
 ## Azure ScheduleState schema maintenance
 
