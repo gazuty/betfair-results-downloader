@@ -16,7 +16,7 @@ are pinned to exact versions there, so everyone (and CI) gets the same verdict.
 Run all of them before pushing. CI enforces each one:
 
 ```bash
-make check              # the four commands below, in order
+make check              # the four commands below, in order (`make audit` checks the lock)
 ruff check .
 ruff format --check .   # `make format` applies the fixes
 mypy
@@ -24,7 +24,8 @@ pytest -q
 ```
 
 - **Lint.** The rule families are named in `pyproject.toml`
-  (`[tool.ruff.lint] select`), with a reason beside every exception. Add a
+  (`[tool.ruff.lint] select`). Every exception has its reason beside it,
+  there or on the `# noqa` line. Add a
   family deliberately, never by upgrading ruff.
 - **Types.** `mypy` checks `src/`. New functions carry type hints.
 - **Tests.** Warnings are errors (`filterwarnings = ["error"]`), so a

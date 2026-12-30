@@ -1,4 +1,5 @@
-# The same checks CI runs. `make check` before every push.
+# `make check` before every push: the lint, format, type and test checks CI
+# runs. `make audit` checks the lock against the vulnerability advisories.
 .PHONY: install lint format types test audit check
 
 install:

@@ -11,5 +11,10 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # One pull request for the runtime pins. ruff and mypy stay out of the
+      # group: a new release of either can add findings, and that must not
+      # hold a runtime fix back. When ruff moves, move `rev` in
+      # .pre-commit-config.yaml with it.
       runtime-lock:
         patterns: ["*"]
+        exclude-patterns: ["ruff", "mypy"]

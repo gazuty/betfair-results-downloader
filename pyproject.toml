@@ -106,6 +106,7 @@ allowed-confusables = ["–"]
 # launchctl and plutil are run by name with fixed arguments; nothing in the
 # argument lists comes from outside this program or its configuration.
 "src/betfair_results_downloader/scheduler/installers/launchd.py" = ["S603", "S607"]
+# The scripts put src/ on sys.path before importing the package.
 "scripts/*.py" = ["E402"]
 
 [tool.pytest.ini_options]

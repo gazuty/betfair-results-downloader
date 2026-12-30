@@ -579,8 +579,8 @@ def _cmd_backfill_commission(args: argparse.Namespace) -> int:
     from .run_lock import PipelineBusy, pipeline_lock
     from .scheduler.auth import build_api_client
 
-    today_utc = datetime.now(tz=timezone.utc).date()
-    if from_date < today_utc - timedelta(days=DEFAULT_REQUERY_LOOKBACK_DAYS):
+    today_local = datetime.now().astimezone().date()
+    if from_date < today_local - timedelta(days=DEFAULT_REQUERY_LOOKBACK_DAYS):
         # Betfair serves grouped rows for about a year; an older range comes
         # back empty and would otherwise look like a bet-free period.
         print(
