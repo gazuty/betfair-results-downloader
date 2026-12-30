@@ -1845,3 +1845,18 @@ def test_files_that_come_and_go_are_not_stores(tmp_path: Path) -> None:
         ".cache/market_commission.csv",
         ".cache/venue_tracks.csv",
     ]
+
+
+def test_a_stray_file_in_an_older_bundle_is_not_expected_back() -> None:
+    """
+    A bundle written before these names stopped counting as stores lists
+    them. Expecting them back would mark every later bundle incomplete.
+    """
+    from betfair_results_downloader.backup import _stores_last_backed_up
+
+    manifest = {
+        "pipeline_state_2026-03-10.tar.gz": {
+            "stores": [".DS_Store", "racecard.csv", "x.csv.damaged", "y.csv.tmp"]
+        }
+    }
+    assert _stores_last_backed_up([manifest]) == {"racecard.csv"}

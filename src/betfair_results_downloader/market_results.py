@@ -134,8 +134,9 @@ _CANONICAL_COLUMNS = [
 # still missing after this long is stuck, not late, and is worth a warning.
 STUCK_COMMISSION_HOURS = 48
 
-# The same patience for a market with no settlement-status row. Four runs a
-# day each seed unrecorded markets, so two days without a row is a fault.
+# The same patience for a market with no settlement-status row. Runs seed
+# unrecorded markets (up to a cap per run), so two days without a row is
+# worth saying, whether a fault or a long first catch-up.
 STUCK_STATUS_HOURS = 48
 
 # A market must have a settlement-status row before it is published, unless
@@ -268,13 +269,16 @@ def _hold_unchecked(
     )
     held = unchecked | unconfirmed
     # A market with no status row two days after its last leg is not merely
-    # waiting for the next run: every run seeds unrecorded markets, so the
-    # status step is failing or not reaching it. An archive-only market is
-    # left out, because the seed does not read the archives and it waits
-    # by design until it is old enough to be final.
+    # waiting for the next run: runs seed unrecorded markets, so several
+    # have passed without recording it. Two kinds are left out because the
+    # seed never reaches them and the warning could not be cleared: an
+    # archive-only market (the seed does not read the archives; it waits
+    # by design until old enough to be final) and a market with no event
+    # type (the any-age seed skips those).
     stuck_cutoff = pd.Timestamp(now_utc) - pd.Timedelta(hours=STUCK_STATUS_HOURS)
     all_archived = from_archive.groupby(keys).transform("all")
-    stuck = unchecked & ~all_archived & (latest < stuck_cutoff)
+    has_event_type = final["eventTypeId"].fillna("").astype(str).str.strip() != ""
+    stuck = unchecked & ~all_archived & has_event_type & (latest < stuck_cutoff)
     return final.loc[~held], int(keys[held].nunique()), int(keys[stuck].nunique())
 
 
@@ -767,8 +771,9 @@ def build_market_results(
         warnings.append(
             f"⚠️ Results feed: {stuck_unchecked:,} market(s) held back with no "
             f"settlement status more than {STUCK_STATUS_HOURS}h after their "
-            f"last bet settled; the status check is failing or not reaching "
-            f"them. Look for 'Market status' errors in the scheduler log."
+            f"last bet settled; no run has recorded a status for them. A "
+            f"first run on a long history catches up over several runs; "
+            f"otherwise see the 'Market status' lines in the scheduler log."
         )
     if rate_check.alarming:
         warnings.append(

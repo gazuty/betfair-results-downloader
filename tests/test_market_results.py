@@ -751,6 +751,16 @@ def test_a_market_without_status_for_two_days_is_warned_about() -> None:
     assert "Market status" in result.warnings[0]
 
 
+def test_a_market_the_status_seed_cannot_reach_is_held_but_not_warned() -> None:
+    """With no event type the any-age seed skips it; a warning could never clear."""
+    bets = _bets(
+        [("1", "1.100", "", "2026-10-01T08:00:00.000Z", "-3.0", "Open 2026", "Winner")]
+    )
+    result = _build(bets, _store([]), status=_status([]))
+    assert result.meta["heldStatusUncheckedMarkets"] == 1
+    assert not any("no settlement status" in w for w in result.warnings)
+
+
 def test_an_old_race_with_no_status_row_predates_tracking_and_is_final() -> None:
     bets = _bets(
         [("1", "1.100", "7", "2026-08-01T08:00:00.000Z", "-3.0", "18:01 Morph", "Win")]
