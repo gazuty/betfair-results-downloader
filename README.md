@@ -203,7 +203,7 @@ Add the `certs_dir` field to the `betfair` section of your `credentials.json`:
     "username": "...",
     "password": "...",
     "app_key": "...",
-    "certs_dir": "/absolute/path/to/secrets/certs"
+    "certs_dir": "~/.betfair/certs"
   }
 }
 ```
@@ -409,7 +409,7 @@ Exit codes: `0` = success · `1` = failure · `2` = bad arguments or configurati
 
 **Status:** ✅ Implemented
 
-Captures the full website name of every racing market starting in the next 30 hours ("Horse Racing / Morphettville (AUS) 14th Nov : R7 1200m Hcp") into `<results_csv_dir>/.cache/racecard.csv`. Betfair stops naming a racing market once it settles (live check, 14 Nov 2026: 0 of 288 settled racing markets returned by `listMarketCatalogue`, even 2–6 hours after settlement), and `itemDescription` only gives "18:01 Morphettville" / "Win". So the names have to be taken before the race. Every `run` captures too. This command backs an hourly job that keeps names complete between the four daily runs:
+Captures the full website name of every racing market starting in the next 30 hours ("Horse Racing / Morphettville (AUS) 14th Nov : R7 1200m Hcp") into `<results_csv_dir>/.cache/racecard.csv`. Betfair stops naming a racing market once it settles (in a live check `listMarketCatalogue` returned no settled racing market, even 2–6 hours after settlement), and `itemDescription` only gives "18:01 Morphettville" / "Win". So the names have to be taken before the race. Every `run` captures too. This command backs an hourly job that keeps names complete between the four daily runs:
 
 ```bash
 python -m betfair_results_downloader racecard
@@ -779,7 +779,7 @@ When `schedule.enabled` is `false` (default), this entire block is ignored and a
     "username": "jo.bloggs",
     "password": "hunter2!",
     "app_key": "AbCdEfGhIjKlMnOp",
-    "certs_dir": "/Users/me/OneDrive/secrets/certs"
+    "certs_dir": "~/.betfair/certs"
   },
   "user": {
     "user_id": "JoBloggs",
@@ -792,8 +792,8 @@ When `schedule.enabled` is `false` (default), this entire block is ignored and a
   },
   "paths": {
     "results_csv_dir": "~/BetfairData",
-    "backup_dir": "/Users/me/OneDrive/BF/Results Database",
-    "backup_dirs": ["/Users/me/Google Drive/My Drive/BF/Backups"],
+    "backup_dir": "/Users/me/CloudDriveA/betfair-backup",
+    "backup_dirs": ["/Users/me/CloudDriveB/betfair-backup"],
     "backup_extra_files": ["/Users/me/reports/master.csv"],
     "backup_retention": {"daily": 7, "weekly": 8, "monthly": 12}
   },
@@ -927,9 +927,7 @@ src/betfair_results_downloader/
 tests/                    # Pytest suite (see CONTRIBUTING.md)
 docs/
   openclaw-dm-reporting.md          # dm-report design, windows, settlement gating, delivery
-  reviews/2026-08-23-full-code-review.md  # Historical full review and remediation plan
 scripts/                  # ScheduleState DDL scripts + dm-report shell wrapper
-notebooks/                # Original exploratory notebook (not used by the pipeline)
 secrets/
   credentials.template.json   # committed seed template
   credentials.json            # git-ignored; copy from the template
@@ -955,7 +953,7 @@ settlement-status files) live under `paths.results_csv_dir`, not in the repo.
 - **"Azure publish failed: … the ODBC driver could not load OpenSSL 3"** (macOS) — Microsoft's ODBC Driver 18 loads OpenSSL from Homebrew's unversioned `opt/openssl` directory and supports OpenSSL 1.0, 1.1 and 3.0 only. When a `brew upgrade` makes `openssl` a newer version, every Azure connection fails with SQLSTATE 08001. `schedule install` and `schedule install-retry` guard against this by writing `DYLD_LIBRARY_PATH=<Homebrew>/opt/openssl@3/lib` into the job, and say so when they do; jobs installed before this guard existed need reinstalling once, and `schedule status` shows on its `odbc openssl` lines which installed jobs carry the setting, and says when a job's directory has lost OpenSSL 3 (`brew reinstall openssl@3`) or belongs to the other architecture's Homebrew (reinstall the job). Only the Homebrew that matches the Python's architecture is used. If the alert instead says OpenSSL 3 could not be loaded *from* a directory, the job is already guarded and OpenSSL 3 itself has gone: `brew reinstall openssl@3`. A command run by hand from a shell has no such setting: run `brew link --force openssl@3`, or prefix the command with `DYLD_LIBRARY_PATH="$(brew --prefix)/opt/openssl@3/lib"`. Nothing is lost while it fails, because the publish is a diff against the database and catches up on the next success.
 - **"⚠️ Market settlement status check failed" on a run** — `listMarketBook` was unreachable; the run still succeeded and the next run re-checks. Until then `dm-report` counts that window's markets as final (its pre-gating behaviour).
 - **"⚠️ Commission read failed" on a run** — `listClearedOrders` (grouped by market) was unreachable or raised; the run still succeeded, and later runs re-read the missed markets by id (every market settled in the last fortnight with no row in the store, up to 2,000 per run). Until then `dm-report` shows that window's markets as commission unknown rather than guessing a figure.
-- **After upgrading, run `backfill-commission --from 2025-12-11 --to <today>` once** (or from the start of the canonical) — the commission store starts empty, so every historical section would otherwise read "Commission unknown" until each market's window happens to be re-read naturally.
+- **After upgrading, run `backfill-commission --from <a date up to a year ago> --to <today>` once** (or from the start of the canonical) — the commission store starts empty, so every historical section would otherwise read "Commission unknown" until each market's window happens to be re-read naturally.
 
 ### Reports
 

@@ -165,8 +165,8 @@ def test_a_partially_settled_market_is_held_until_it_closes_then_counted_once() 
             "1.200",
             "3",
             "2026-03-12T13:43:05.000Z",
-            "130.56",
-            "Players 2026",
+            "130.00",
+            "Invented Open 2026",
             "Winner",
         ),
         (
@@ -174,8 +174,8 @@ def test_a_partially_settled_market_is_held_until_it_closes_then_counted_once() 
             "1.200",
             "3",
             "2026-03-15T22:19:26.000Z",
-            "-140.27",
-            "Players 2026",
+            "-140.00",
+            "Invented Open 2026",
             "Winner",
         ),
     ]
@@ -186,7 +186,7 @@ def test_a_partially_settled_market_is_held_until_it_closes_then_counted_once() 
                 "3",
                 "2026-03-15T22:19:26.000Z",
                 "2",
-                "-9.71",
+                "-10.00",
                 "0.00",
                 "2026-03-16T13:00:00Z",
             )
@@ -212,7 +212,7 @@ def test_a_partially_settled_market_is_held_until_it_closes_then_counted_once() 
     # whole market again in another -- dated at its last leg, which settled
     # inside one run interval of the close being observed (this row predates
     # lastPendingUtc), not at the run that noticed.
-    assert row["netProfit"] == -9.71
+    assert row["netProfit"] == -10.00
     assert row["settledUtc"] == "2026-03-15T22:19:26Z"
     assert row["settledLocal"] == "2026-03-16 09:19:26"
 
@@ -225,7 +225,7 @@ def test_an_outright_whose_last_leg_is_days_older_than_its_close_appears_at_the_
     # says nothing about when it closed, and dating it there would put it
     # back in a week already published.
     legs = [
-        ("1", "1.200", "3", "2026-03-12T13:43:05.000Z", "-9.71", "Players", "Winner")
+        ("1", "1.200", "3", "2026-03-12T13:43:05.000Z", "-10.00", "Players", "Winner")
     ]
     store = _store(
         [
@@ -234,7 +234,7 @@ def test_an_outright_whose_last_leg_is_days_older_than_its_close_appears_at_the_
                 "3",
                 "2026-03-12T13:43:05.000Z",
                 "1",
-                "-9.71",
+                "-10.00",
                 "0.00",
                 "2026-03-16T13:00:00Z",
             )
@@ -255,7 +255,7 @@ def test_a_leg_settled_after_the_first_look_but_days_before_the_close_does_not_d
     # on the 16th: still an outright that finished days after its last leg.
     legs = [
         ("1", "1.200", "3", "2026-03-12T13:43:05.000Z", "-5.00", "Players", "Winner"),
-        ("2", "1.200", "3", "2026-03-13T22:00:00.000Z", "-4.71", "Players", "Winner"),
+        ("2", "1.200", "3", "2026-03-13T22:00:00.000Z", "-5.00", "Players", "Winner"),
     ]
     store = _store(
         [
@@ -264,7 +264,7 @@ def test_a_leg_settled_after_the_first_look_but_days_before_the_close_does_not_d
                 "3",
                 "2026-03-13T22:00:00.000Z",
                 "2",
-                "-9.71",
+                "-10.00",
                 "0.00",
                 "2026-03-16T13:00:00Z",
             )
@@ -544,12 +544,12 @@ def test_a_zero_commission_above_15_cents_stays_held_however_late_it_is_read() -
 
 
 def test_a_small_zero_confirmed_after_settlement_is_published() -> None:
-    # Market 1.264531699: won $0.11, still $0.00 thirteen days after closing.
+    # Market 1.200000111: won $0.11, still $0.00 thirteen days after closing.
     bets = _bets(
         [
             (
                 "1",
-                "1.264531699",
+                "1.200000111",
                 "7",
                 "2026-10-28T04:12:07.000Z",
                 "0.11",
@@ -561,7 +561,7 @@ def test_a_small_zero_confirmed_after_settlement_is_published() -> None:
     store = _store(
         [
             (
-                "1.264531699",
+                "1.200000111",
                 "7",
                 "2026-10-28T04:12:07.000Z",
                 "24",
@@ -601,25 +601,25 @@ def test_a_zero_on_a_market_that_was_ever_pending_stays_unknown() -> None:
 
 def test_betfairs_whole_market_gross_wins_over_the_canonical_sum() -> None:
     # The canonical still holds a bet Betfair later took out of the market
-    # (Belmont Park, 25 Oct 2026); the website and the store both say -2.00.
+    # (it stays under its own betId); the website and the store both say -2.00.
     bets = _bets(
         [
             (
                 "1",
-                "1.264368196",
+                "1.200000222",
                 "7",
                 "2026-10-24T18:55:30.000Z",
                 "-2.0",
-                "05:48 Belmont Park",
+                "05:48 Sometrack",
                 "Win",
             ),
             (
                 "2",
-                "1.264368196",
+                "1.200000222",
                 "7",
                 "2026-10-24T19:05:38.000Z",
                 "-2.0",
-                "05:48 Belmont Park",
+                "05:48 Sometrack",
                 "Win",
             ),
         ]
@@ -627,7 +627,7 @@ def test_betfairs_whole_market_gross_wins_over_the_canonical_sum() -> None:
     store = _store(
         [
             (
-                "1.264368196",
+                "1.200000222",
                 "7",
                 "2026-10-24T19:05:38.000Z",
                 "1",
@@ -649,19 +649,19 @@ def test_a_float_damaged_market_id_is_spelled_as_betfair_spells_it() -> None:
         [
             (
                 "1",
-                "1.25194156",
+                "1.20000033",
                 "1",
                 "2026-01-18T12:37:43.000Z",
                 "-44.0",
-                "Bochum v SVD",
-                "Over/Under 0.5 Goals",
+                "Eastfield v Westbury",
+                "Match Odds",
             )
         ]
     )
     store = _store(
         [
             (
-                "1.251941560",
+                "1.200000330",
                 "1",
                 "2026-01-18T12:37:43.000Z",
                 "1",
@@ -671,7 +671,7 @@ def test_a_float_damaged_market_id_is_spelled_as_betfair_spells_it() -> None:
             )
         ]
     )
-    assert _build(bets, store).feed["marketId"].tolist() == ["1.251941560"]
+    assert _build(bets, store).feed["marketId"].tolist() == ["1.200000330"]
 
 
 def test_rows_without_a_market_id_are_counted_but_never_alert() -> None:
@@ -1480,7 +1480,8 @@ def _races(specs: list[tuple]):
     return _bets([bet for bet, _ in pairs]), _store([row for _, row in pairs])
 
 
-# 5.4% on a 100.00 win, as racing outside Australia is charged; 7.2% as in it.
+# The commission on a 100.00 win at the rate for racing outside Australia;
+# Australian racing is charged at a higher one.
 ELSEWHERE = ("23:00 Kempton", "2026-11-13T12:05:00.000Z", "100.00", "5.40")
 ASCOT_AUS_TIME = ("15:00 Ascot", "2026-11-13T04:05:00.000Z")
 ASCOT_UK_TIME = ("01:00 Ascot", "2026-11-13T14:05:00.000Z")

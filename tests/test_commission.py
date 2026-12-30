@@ -478,12 +478,12 @@ def test_placeholder_rule_ignores_wins_too_small_to_be_charged() -> None:
     )
     assert not cm.is_placeholder_commission("0.09", "0.00")
     assert not cm.is_placeholder_commission("0.10", "0.00")
-    # Market 1.264531699: won $0.11, still $0.00 thirteen days after closing.
+    # Market 1.200000111: won $0.11, still $0.00 thirteen days after closing.
     assert not cm.is_placeholder_commission(
         0.11, 0, fetched_utc="2026-11-10T22:00:21Z", settled_utc=settled
     )
     # The same zero read an hour after settlement may be the pre-close
-    # placeholder: at the median 5.45%, a $0.12 win is charged $0.01.
+    # placeholder: at a typical 5.5%, a $0.12 win is charged $0.01.
     assert cm.is_placeholder_commission(
         0.12, 0, fetched_utc="2026-10-28T05:12:07Z", settled_utc=settled
     )
@@ -536,7 +536,7 @@ def test_recent_seed_rereads_a_winning_market_stored_with_zero_commission() -> N
 def test_recent_seed_rereads_a_mid_band_zero_until_it_is_confirmed() -> None:
     """
     A 12-cent win read an hour after settlement may be the pre-close
-    placeholder (at 5.45% it is charged 0.01); a 12-cent win whose zero was
+    placeholder (at 5.5% it is charged 0.01); a 12-cent win whose zero was
     read a day later is final.
     """
     canonical = _canonical(

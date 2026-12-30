@@ -166,7 +166,7 @@ def test_malformed_profit_in_excluded_sport_does_not_block_racing() -> None:
 
 def test_float_damaged_market_spellings_select_together() -> None:
     """
-    8.6% of historical rows carry float-damaged marketIds (1.2515001 for
+    Some historical rows carry float-damaged marketIds (1.2515001 for
     1.251500100). Numerically -- and in Azure's Decimal key -- they are
     one market, so selection and grouping must treat them as one.
     """

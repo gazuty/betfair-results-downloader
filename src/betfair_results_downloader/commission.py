@@ -99,22 +99,21 @@ DEFAULT_MAX_RECENT_UNKNOWN = 2_000
 # placeholder (Betfair charges on every win), unless the win is so small
 # that the charge rounds to nothing. Betfair rounds commission to the
 # nearest cent: under half a cent is 0.00, from half a cent 0.01 (7-cent
-# wins were charged 0.01). On the live store on 2026-11-14 wins of $1 or
-# more paid 3.31%-10.4% (median 5.45%), so whether a small win's charge
-# rounds to zero depends on the market's rate, which is not stored. Three
-# bands:
+# wins were charged 0.01). Rates vary by market, from about 3% to about
+# 10%, so whether a small win's charge rounds to zero depends on the
+# market's rate, which is not stored. Three bands:
 #
 # - up to GENUINE_ZERO_MAX_GROSS (10 cents): accepted at once, as before.
 #   Zero is genuine here at rates up to about 5%; at higher rates a
 #   pre-close placeholder could be taken as final, an error of at most one
-#   cent per market. 212 of 217 zero-commission wins checked on 2026-09-13
-#   were in this band; the other 5 were the open outrights.
+#   cent per market. Nearly every zero-commission win checked against a
+#   live store was in this band; the rest were open outrights.
 # - up to PLACEHOLDER_MIN_GROSS (15 cents): zero is genuine at the lowest
-#   rates (0.005 / 0.0331 is just over 15 cents) but not at the median, so
+#   rates (half a cent at 3.3% is just over 15 cents) but not at typical ones, so
 #   it is accepted only from a read taken CONFIRM_ZERO_AFTER the market's
 #   last leg settled -- by then a pre-close placeholder has been replaced.
-#   Market 1.264531699 ($0.11, still $0.00 thirteen days after closing) is
-#   the case that showed 10 cents alone was too tight.
+#   An 11-cent win still at $0.00 thirteen days after closing is the case
+#   that showed 10 cents alone was too tight.
 # - above that: zero is always the placeholder; the market is read again.
 GENUINE_ZERO_MAX_GROSS = 0.10
 PLACEHOLDER_MIN_GROSS = 0.15

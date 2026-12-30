@@ -4,7 +4,7 @@ Disk-space preflight.
 The 2026-08-30 and 2026-08-31 incidents both began as a disk that filled
 with nothing reporting it: macOS spent four nights failing to stage an
 update, OneDrive evicted the canonical, and the first anyone heard was a
-failed 06:00 run. Writing a ~270MB canonical onto a full disk is also the
+failed 06:00 run. Writing a canonical of hundreds of megabytes onto a full disk is also the
 one moment the pipeline can damage its own system of record.
 """
 

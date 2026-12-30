@@ -89,12 +89,12 @@ class TestFetch:
         assert slept == [0.5, 0.5], "no sleep before the first batch"
 
     def test_absent_market_is_closed_by_absence(self) -> None:
-        client = _FakeClient([_book("1.247612197", "OPEN", 22)])
+        client = _FakeClient([_book("1.247000444", "OPEN", 22)])
 
-        observed = ms.fetch_market_statuses(client, ["1.247612197", "1.261951764"])
+        observed = ms.fetch_market_statuses(client, ["1.247000444", "1.200000666"])
 
-        assert observed["1.247612197"] == ms.BookStatus("OPEN", 22, ms.SOURCE_BOOK)
-        assert observed["1.261951764"] == ms.BookStatus("CLOSED", 0, ms.SOURCE_ABSENT)
+        assert observed["1.247000444"] == ms.BookStatus("OPEN", 22, ms.SOURCE_BOOK)
+        assert observed["1.200000666"] == ms.BookStatus("CLOSED", 0, ms.SOURCE_ABSENT)
 
     def test_result_is_keyed_by_the_requested_spelling(self) -> None:
         """A damaged canonical spelling must still find Betfair's clean one."""

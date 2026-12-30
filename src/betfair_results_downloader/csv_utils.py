@@ -186,9 +186,9 @@ def update_csv_with_new_data(
 
     Returns:
         (path, combined) -- the frame is returned so callers do not have to
-        read back the file that was just written. On the live canonical that
-        reload costs ~3s per run and re-triggers dtype inference over ~1M
-        rows for no benefit.
+        read back the file that was just written. On a large canonical that
+        reload costs seconds per run and re-triggers dtype inference over
+        every row for no benefit.
     """
     path = Path(existing_csv_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -199,8 +199,8 @@ def update_csv_with_new_data(
     if path.exists():
         # dtype=str is load-bearing, not a style choice. With inferred types
         # pandas reads marketId ("1.251500100") as float64 and writes it back
-        # as "1.2515001", permanently destroying trailing digits -- measured
-        # at 8.6% of rows on the live canonical. keep_default_na=False stops
+        # as "1.2515001", permanently destroying trailing digits -- about
+        # one row in twelve of a canonical written that way. keep_default_na=False stops
         # empty strings becoming NaN and then the literal "nan" on write.
         existing = pd.read_csv(path, dtype=str, keep_default_na=False)
         existing_keys = betid_keys(existing)

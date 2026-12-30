@@ -78,21 +78,6 @@ python -m betfair_results_downloader dm-report
 This repo enforces LF line endings via `.gitattributes`. Avoid manually converting
 line endings or altering git autocrlf settings for this project.
 
-## Notebook Lock (OneDrive/Windows)
-
-Notebooks can be locked by OneDrive, VS Code, or Jupyter. If the notebook is
-constantly showing as modified, you can temporarily mark it as unchanged:
-
-```powershell
-git update-index --skip-worktree notebooks/betfair_results_downloader.ipynb
-```
-
-To restore tracking after closing VS Code/Jupyter and pausing OneDrive:
-
-```powershell
-git update-index --no-skip-worktree notebooks/betfair_results_downloader.ipynb
-```
-
 ## Release Process (Lightweight)
 
 - Bump version in `pyproject.toml`

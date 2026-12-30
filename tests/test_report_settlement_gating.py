@@ -180,7 +180,7 @@ def test_no_status_file_reports_everything_as_before() -> None:
 
 
 def test_float_damaged_market_spelling_still_matches_its_status_row() -> None:
-    """8.6% of historical canonical rows spell 1.251500100 as 1.2515001."""
+    """Some historical canonical rows spell 1.251500100 as 1.2515001."""
     df = pd.DataFrame([_row("1", "1.2515001", 2, 12.25, "2026-06-06T01:33:27Z")])
     status = _status_frame(
         _status("1.251500100", "OPEN", first_pending="2026-06-05T21:00:00Z")

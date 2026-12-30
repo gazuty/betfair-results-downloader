@@ -2,7 +2,7 @@
 Breakouts: a named subset of bets reported on its own lines.
 
 A breakout is defined in ``credentials.json`` (``report.breakouts``), never
-in code, so a personal staking rule stays out of the repository. It selects
+in code, so each installation chooses its own. It selects
 bet rows by any of event type, side and order type, and the report shows its
 bets, winners, gross, commission and net for each period.
 

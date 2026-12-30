@@ -3,9 +3,9 @@ Per-market settlement status: partially settled versus fully settled.
 
 Betfair settles the losing runners of an outright market as they are
 eliminated, so a tournament-winner market delivers "settled" bets for days
-or weeks while its outcome is still open (the Men's US Open 2026 Winner
-market settled 14 lay bets over six timestamps while 22 runners were still
-active). ``listClearedOrders`` -- the downloader's source -- carries no
+or weeks while its outcome is still open (a tournament-winner market can
+settle bets at several times while most of its runners are still active).
+``listClearedOrders`` -- the downloader's source -- carries no
 market status, so those rows are indistinguishable from a finished market.
 
 ``listMarketBook`` does carry it: ``status`` is OPEN or SUSPENDED while the
@@ -90,17 +90,16 @@ DEFAULT_BATCH_SIZE = 40
 # and a first run seeds every market the report could show.
 DEFAULT_RECENT_DAYS = 14
 
-# Ceiling on the unknown-market seed per run, newest settlements first. The
-# live canonical held ~2,000 markets in a fortnight (50 calls, ~30s); the
-# cap keeps a pathological first run from stalling the pipeline ahead of
+# Ceiling on the unknown-market seed per run, newest settlements first
+# (2,000 markets is 50 calls, about 30 seconds); the cap keeps a pathological first run from stalling the pipeline ahead of
 # the Azure publish, and the remainder is picked up next run.
 DEFAULT_MAX_RECENT_UNKNOWN = 2_000
 
 # Ceiling on untracked non-racing markets of any age seeded per run (see
 # select_markets_to_check). Outrights can stay open for months, so the
-# fortnight seed above cannot vouch for them; on 2026-11-14 the canonical
-# held 3,669 non-racing markets with no record (status tracking began on
-# 2026-09-06), about 92 calls of 40 -- one run's worth.
+# fortnight seed above cannot vouch for them. A canonical that predates
+# status tracking can hold thousands with no record; 5,000 is 125 calls of
+# 40, one run's worth.
 DEFAULT_MAX_UNTRACKED_NON_RACING = 5_000
 
 # Racing markets close within hours of the race, so an untracked racing

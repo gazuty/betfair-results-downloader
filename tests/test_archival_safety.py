@@ -1,9 +1,8 @@
 """
 Archival deletes rows from the canonical and keeps the only remaining copy.
 
-This path has never executed on the live file -- the canonical starts
-2025-12-11 against a 12-month cutoff -- so its first run will be on the
-oldest and least reproducible data there is.
+A canonical younger than the cutoff never takes this path, so the first time
+it runs for real is on the oldest and least reproducible data there is.
 """
 
 from __future__ import annotations

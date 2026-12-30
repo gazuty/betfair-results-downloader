@@ -8,15 +8,15 @@ sources cannot recover that after the race:
 - ``listClearedOrders`` ``itemDescription`` names a racing market
   "18:01 Morphettville" / "Win": no country, race number, distance or class.
 - ``listMarketCatalogue`` has the full name but stops returning a market
-  once it is settled. Verified live on 2026-11-14: 0 of 288 settled racing
-  markets came back, including every one settled only 2-6 hours earlier.
+  once it is settled. Verified live: no settled racing market came back,
+  including every one settled only 2-6 hours earlier.
 
 So the names are captured from the forward racecard instead: every racing
 market starting in the next :data:`DEFAULT_HORIZON_HOURS`, on every run and
 on a cheap hourly job. Racing markets are loaded about a day ahead, so an
 hourly capture with a 30-hour horizon sees each one many times. Sports and
 outright markets do not need this: ``itemDescription`` already carries their
-full names ("Ham-Kam v Molde" / "Over/Under 0.5 Goals").
+full names ("Northtown v Southport" / "Match Odds").
 
 The store lives at ``<results_csv_dir>/.cache/racecard.csv`` keyed by
 marketId. Only markets that were bet on are kept beyond

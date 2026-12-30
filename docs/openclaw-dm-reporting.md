@@ -284,6 +284,8 @@ python -m betfair_results_downloader backfill-commission --from YYYY-MM-DD --to 
 
 ## Example output
 
+Every figure in these samples is invented.
+
 The text is written for Slack, which renders `*bold*`. Each line leads
 with net, the figure read first when Slack wraps the line on a phone. The
 commission rate (commission as a percentage of gross) follows, or `n/a`

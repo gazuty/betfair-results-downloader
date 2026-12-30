@@ -184,16 +184,16 @@ def _store_by_key(market_commission: pd.DataFrame | None) -> pd.DataFrame:
 
     The spelling matters because the dashboard keys on the id: the store's
     ids come straight from the API as strings, while the canonical still
-    holds float-damaged spellings for some historical rows ("1.25194156"
-    for "1.251941560").
+    holds float-damaged spellings for some historical rows ("1.20000033"
+    for "1.200000330").
 
     The gross matters because it is Betfair's own figure for the market,
     and it is the one the website download agreed with to the cent. The
     canonical's per-bet sum can differ from it: a long-running outright's
     early bets can be older than the canonical's start, and a bet Betfair
     settled and later took back out of the market stays in the canonical
-    under its own betId. Checked live on 2026-11-14: 4 of 40,206 markets
-    differed, and in each one the store matched the website.
+    under its own betId. Where the two differed on live data (a handful of
+    markets) the store matched the website each time.
     """
     columns = ["storeMarketId", "storeGross", "storeBetCount"]
     if market_commission is None or market_commission.empty:
@@ -374,10 +374,9 @@ def _settled_times(per_market: pd.DataFrame, market_status: pd.DataFrame | None)
     account settled long before the market closed: it appears at its close,
     not back in a week long since published. But it is a run time, up to
     ten hours after the fact, and most markets ever seen open are not
-    outrights: of 36 on the live store on 2026-11-15, about 20 were ordinary
-    races and correct-score markets a run happened to catch between the
-    bets settling and Betfair marking the market CLOSED, 11 of them pushed
-    onto the next day.
+    outrights: on a live store more than half were ordinary markets a run
+    happened to catch between the bets settling and Betfair marking the
+    market CLOSED, some of them pushed onto the next day.
 
     The status file brackets the real close between the last run that saw
     the market open and the first that saw it closed. If the last leg

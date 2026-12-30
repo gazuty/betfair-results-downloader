@@ -2,7 +2,7 @@
 The canonical CSV round-trip, at a realistic shape.
 
 Everything else in this suite exercises the CSV path at one to three rows and
-three or four columns. The interactions that can destroy the real ~1M-row
+three or four columns. The interactions that can destroy the real, very large
 file -- schema union and reindex, dedupe across a merge, the snapshot written
 from the trimmed frame -- only appear once the frame has the real 39 columns
 and mixed dtypes, and only once the pipeline has run over the same file more
