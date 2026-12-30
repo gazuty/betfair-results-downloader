@@ -1258,6 +1258,15 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
 
     from pathlib import Path
 
+    action = args.action
+
+    # Removing a job needs nothing from credentials.json, so the file is
+    # not read for it: a broken or missing configuration must never be the
+    # reason a scheduled job cannot be switched off. Every other action
+    # reads it first, so a bad configuration is exit 2 on any platform.
+    removing = action in _UNINSTALL_ACTIONS
+    schedule_cfg = None if removing else _load_creds_and_schedule()[1]
+
     try:
         from .scheduler.installers import get_installer
 
@@ -1266,15 +1275,9 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
         print(f"FAIL: {exc}")
         return 1
 
-    action = args.action
-
-    # Removing a job needs nothing from credentials.json, so it is handled
-    # before the file is read: a broken or missing configuration must never
-    # be the reason a scheduled job cannot be switched off.
-    if action in _UNINSTALL_ACTIONS:
+    if removing:
         return _uninstall_job(installer, action)
-
-    _creds, schedule_cfg = _load_creds_and_schedule()
+    assert schedule_cfg is not None  # noqa: S101 - narrowed for the type checker
 
     if action in ("install", "install-retry"):
         # The times go into the launchd job, so they are checked here even
